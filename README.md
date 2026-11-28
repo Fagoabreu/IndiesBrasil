@@ -55,7 +55,7 @@ Portal da comunidade de desenvolvedores indie brasileiros. Plataforma web com fe
 
 - Agrega **canais Twitch e YouTube** dos estúdios com status ao vivo/offline, título, audiência e miniatura.
 - **Página de assistir** por estúdio (`/streams/<estúdio>`) no estilo das plataformas de streaming: o player embutido grande com tela cheia, as informações da transmissão e as ações do canal, com a lista de outros canais ao lado. O endereço é o do estúdio, então ele continua o mesmo quando a transmissão troca de plataforma.
-- As traduções de plataforma (rótulo, endereço público do canal, endereço do player embutido) ficam no registro único `lib/streams.js`. Uma plataforma nova — a Kick, por exemplo — entra como uma entrada nesse registro e a coluna do canal no banco; nenhuma tela precisa saber que ela existe. A plataforma própria do site (a webconferência em `galene/`) entra do mesmo jeito.
+- As traduções de plataforma (rótulo, endereço público do canal, endereço do player embutido) ficam no registro único `lib/streams.js`. Uma plataforma nova — a Kick, por exemplo — entra como uma entrada nesse registro e a coluna do canal no banco; nenhuma tela precisa saber que ela existe. A plataforma própria do site (a webconferência em `apps/webconference/`) entra do mesmo jeito.
 
 ### Ferramentas
 
@@ -108,6 +108,12 @@ git --version    # Deve retornar 2.x.x ou superior
 ```
 
 ---
+
+## Aplicações no repositório
+
+- **Web e API** — Next.js em `apps/web`. Use os comandos da raiz para subir a infraestrutura e a aplicação. Os arquivos de ambiente continuam na raiz.
+- **Desktop** — workspace React e Tauri em [apps/desktop](apps/desktop/README.md). Use `npm run desktop:dev` para abrir o aplicativo.
+- **Videoconferência** — build e serviço do [Galene](apps/webconference/README.md) em `apps/webconference/`.
 
 ## Rodando localmente
 
@@ -191,47 +197,17 @@ Se tudo deu certo, você verá a página inicial do Jogos Social no navegador.
 
 ## Estrutura do projeto
 
-```
-Jogos Social/
-├── components/          # Componentes React reutilizáveis
-│   ├── ui/              # Atomic Design (camadas e regras no CLAUDE.md)
-│   │   ├── atoms/       # Menor unidade nossa (Stack, Inline, SectionHeading, BackLink, FormField)
-│   │   ├── molecules/   # Bloco com comportamento (EmptyState, SearchField, FilterToolbar)
-│   │   └── organisms/   # Bloco de ecrã (PageShell, Section, PageHeader, TabBar, ListingTemplate)
-│   ├── PostCard/        # Card de post (feed)
-│   ├── PostActions/     # Botões de curtir, comentar, compartilhar
-│   ├── ShareModal/      # Modal de compartilhamento
-│   ├── Header/          # Cabeçalho do site
-│   ├── Messages/        # Lista de conversas, thread e botão "Enviar mensagem"
-│   ├── LeftSidebarComponent.js  # Menu lateral
-│   ├── SeoHead.js       # Meta tags (SEO / OG / Twitter Cards)
-│   └── ...
-├── pages/               # Páginas (Next.js Pages Router)
-│   ├── index.js         # Página inicial
-│   ├── posts/[id].jsx   # Página de post individual
-│   ├── perfil/          # Perfis de usuários
-│   └── api/             # Rotas da API REST
-├── models/              # Lógica de negócio (acesso a dados)
-├── infra/               # Infraestrutura
-│   ├── compose.yaml     # Docker Compose de desenvolvimento (banco, email, Galene)
-│   ├── database.js      # Conexão com PostgreSQL
-│   ├── migrations/      # Migrações do banco de dados
-│   └── scripts/         # Scripts utilitários
-├── context/             # Contextos React (UserContext, etc.)
-├── lib/                 # Utilitários compartilhados
-├── deploy/              # Arquivos de deploy em produção
-│   ├── compose.yaml     # Docker Compose de produção
-│   └── nginx/           # Configurações do Nginx
-├── galene/              # Subprojeto Galene (Go vendorizado + skin do cliente)
-│   ├── static/          # Cliente web customizado (indies.css, galene.js)
-│   ├── UPSTREAM.md      # Contrato com o upstream jech/galene (tag base)
-│   └── CUSTOMIZATIONS.md # O porquê de cada customização
-├── docs/                # Documentação interna (migracao-atomic-design.md, roteiro-video.md)
-├── .github/workflows/   # GitHub Actions (CI/CD)
-├── tests/               # Testes automatizados (Jest)
-├── Dockerfile           # Imagem Docker para produção
-├── package.json         # Dependências e scripts
-└── .env.development     # Variáveis de ambiente locais
+```text
+apps/
+  web/              # Next.js, API v1, modelos, assets e testes
+  desktop/          # Tauri, React e Rust
+  webconference/    # Galene, serviço de videoconferência
+infra/
+  migrations/      # Histórico único do PostgreSQL
+  compose.yaml     # Serviços locais
+deploy/            # Compose e Nginx de produção
+docs/              # Documentação do projeto
+package.json       # Workspaces e comandos da raiz
 ```
 
 ---

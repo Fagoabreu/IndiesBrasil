@@ -126,7 +126,7 @@ const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const png = Buffer.concat([PNG_SIG, makeChunk("IHDR", ihdr), makeChunk("IDAT", compressed), makeChunk("IEND", Buffer.alloc(0))]);
 
 // ─── Escrita em disco ─────────────────────────────────────────────────────────
-const outDir = join(process.cwd(), "public", "images");
+const outDir = join(process.cwd(), "apps", "web", "public", "images");
 mkdirSync(outDir, { recursive: true });
 const outPath = join(outDir, "default_header.png");
 writeFileSync(outPath, png);

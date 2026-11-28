@@ -1,0 +1,43 @@
+{
+  "name": "@jogos-social/web",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm run ffmpeg:sync && node scripts/next.cjs dev",
+    "build": "npm run ffmpeg:sync && node scripts/next.cjs build",
+    "test": "jest --runInBand --verbose",
+    "test:watch": "jest --watchAll --runInBand --verbose",
+    "ffmpeg:sync": "node ../../scripts/sync-ffmpeg-core.js"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@primer/primitives": "11.2.1",
+    "@primer/react": "38.0.0",
+    "async-retry": "1.3.3",
+    "bcryptjs": "3.0.3",
+    "bootstrap": "5.3.5",
+    "cloudinary": "^2.8.0",
+    "cookie": "1.1.1",
+    "marked": "18.2.0",
+    "next": "16.2.9",
+    "next-cloudinary": "6.17.5",
+    "next-connect": "1.0.0-next.4",
+    "nodemailer": "9.0.1",
+    "pdfjs-dist": "^6.2.108",
+    "pg": "8.20.0",
+    "prop-types": "15.8.1",
+    "qrcode.react": "^4.2.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-easy-crop": "5.5.6",
+    "sharp": "0.34.5",
+    "styled-components": "6.4.3",
+    "swr": "2.4.1",
+    "uuid": "11.1.1",
+    "node-pg-migrate": "^8.0.4"
+  },
+  "devDependencies": {
+    "@next/env": "16.2.9"
+  }
+}

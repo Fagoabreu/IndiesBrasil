@@ -35,9 +35,10 @@ const path = require("node:path");
 
 const ROOT = process.cwd();
 const APPLY = process.argv.includes("--apply");
+const GALENE_ROOT = path.join(ROOT, "apps", "webconference");
 
 const EXTENSIONS = new Set([".js", ".jsx", ".css", ".md", ".json", ".yml", ".yaml", ".sql", ".conf", ".txt", ".development"]);
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "_bkp", "galene", ".swc", "coverage"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "_bkp", ".swc", "coverage", "dist", "target", "gen"]);
 const SKIP_FILES = new Set(["package-lock.json", "rename-brand.js"]);
 
 const PROTECTED = [
@@ -71,13 +72,14 @@ const REPLACEMENTS = [
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const entryPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) walk(path.join(dir, entry.name), out);
+      if (entryPath !== GALENE_ROOT && !SKIP_DIRS.has(entry.name)) walk(entryPath, out);
       continue;
     }
     const isDotenv = entry.name.startsWith(".env");
     if (SKIP_FILES.has(entry.name)) continue;
-    if (isDotenv || EXTENSIONS.has(path.extname(entry.name))) out.push(path.join(dir, entry.name));
+    if (isDotenv || EXTENSIONS.has(path.extname(entry.name))) out.push(entryPath);
   }
   return out;
 }

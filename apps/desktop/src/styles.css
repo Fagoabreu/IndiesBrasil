@@ -1,0 +1,111 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+  background: #11121a;
+  color: #f5f4ff;
+}
+body {
+  margin: 0;
+}
+main {
+  width: min(100% - 3rem, 74rem);
+  margin: auto;
+  padding-bottom: 3rem;
+}
+header,
+.toolbar,
+nav,
+form {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+header,
+.toolbar {
+  justify-content: space-between;
+}
+header {
+  padding: 1.25rem 0;
+  border-bottom: 1px solid #363748;
+}
+.brand {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #d8c5ff;
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 3.6rem);
+  letter-spacing: -0.045em;
+  margin: 1.5rem 0;
+}
+button,
+input {
+  font: inherit;
+  border: 1px solid #55566c;
+  border-radius: 0.55rem;
+  padding: 0.5rem 0.85rem;
+  color: inherit;
+  background: #20212e;
+}
+button {
+  cursor: pointer;
+}
+button[aria-pressed="true"],
+button[type="submit"] {
+  background: #d8c5ff;
+  border-color: #d8c5ff;
+  color: #211538;
+  font-weight: 650;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid #a9f5cf;
+  outline-offset: 3px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.card {
+  border: 1px solid #363748;
+  background: #1b1c28;
+  border-radius: 0.85rem;
+  overflow: hidden;
+  min-width: 0;
+}
+.card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.card-body {
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+h2 {
+  line-height: 1.25;
+  font-size: 1.2rem;
+  margin: 0;
+}
+p {
+  color: #c2c1d3;
+}
+.studio {
+  color: #a9f5cf;
+}
+.pagination {
+  justify-content: center;
+  margin-top: 1.5rem;
+}

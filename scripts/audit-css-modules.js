@@ -11,7 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(__dirname, "../apps/web");
 
 // Mesmos aliases de jsconfig.json — sem isso o script não enxergaria imports
 // como `@/components/Agenda/EventForm.module.css`.
@@ -58,12 +58,14 @@ function topLevelClasses(cssPath) {
 let failures = 0;
 
 for (const file of files) {
-  const source = fs.readFileSync(file, "utf8");
+  const input = path.resolve(file);
+  const sourceFile = process.argv.length > 2 && fs.existsSync(input) ? input : path.resolve(ROOT, file);
+  const source = fs.readFileSync(sourceFile, "utf8");
   console.log(`--- ${file}`);
 
   // import alias from "<qualquer caminho>.module.css"
   const imports = [...source.matchAll(/import\s+(\w+)\s+from\s+["']([^"']+\.module\.css)["']/g)]
-    .map((m) => ({ alias: m[1], cssPath: resolveImport(path.dirname(path.resolve(file)), m[2]) }))
+    .map((m) => ({ alias: m[1], cssPath: resolveImport(path.dirname(sourceFile), m[2]) }))
     .filter((entry) => entry.cssPath && fs.existsSync(entry.cssPath));
 
   if (imports.length === 0) {

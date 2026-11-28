@@ -3,23 +3,23 @@
 Runbook operacional da integração da webconferência de estúdio com o
 [Galene](https://galene.org/) (SFU em Go, sem IA no servidor).
 
-O servidor é um **subprojeto vendorizado** em [`galene/`](../../galene/README.md):
+O servidor é um **subprojeto vendorizado** em [`apps/webconference/`](../../apps/webconference/README.md):
 o upstream fica versionado no repositório e as customizações do cliente são
 nossas. Versão base **`galene-1.2.1`**, imagem **`indies-galene:galene-1.2.1`**.
-Antes de mexer em qualquer arquivo dentro de `galene/`, leia
-[`galene/UPSTREAM.md`](../../galene/UPSTREAM.md).
+Antes de mexer em qualquer arquivo dentro de `apps/webconference/`, leia
+[`apps/webconference/UPSTREAM.md`](../../apps/webconference/UPSTREAM.md).
 
 Índice do código:
 
-- `galene/` — o subprojeto Galene (upstream + customizações + `Dockerfile`);
-  `galene/README.md` é a visão geral e `galene/UPSTREAM.md` o contrato com o
+- `apps/webconference/` — o subprojeto Galene (upstream + customizações + `Dockerfile`);
+  `apps/webconference/README.md` é a visão geral e `apps/webconference/UPSTREAM.md` o contrato com o
   upstream (o que é nosso, o que não alterar, como rebasear).
-- `lib/galene.js` — provisiona o grupo do **estúdio** (`groups/<estudio>.json`,
+- `apps/web/lib/galene.js` — provisiona o grupo do **estúdio** (`groups/<estudio>.json`,
   com `auto-subgroups` e o `displayName` exibido no topo das salas) + emite o
   JWT HS256 com escopo de estúdio + monta a URL de entrada da sala
   (`getAuthSecret`, `getMeetOrigin`, `ensureStudioGroup`, `roomGroupName`,
   `createJoinTokenAndUrl`).
-- `scripts/audit-galene-upstream.js` — confere que `galene/` continua sendo o
+- `scripts/audit-galene-upstream.js` — confere que `apps/webconference/` continua sendo o
   upstream na tag base + exatamente as customizações documentadas.
 - `models/meeting.js` + `pages/api/v1/meetings/*` — agendamento, código
   expirante por reunião e convite de externos.
@@ -27,13 +27,13 @@ Antes de mexer em qualquer arquivo dentro de `galene/`, leia
   aba com o cliente Galene).
 - `deploy/compose.yaml` — serviço `galene` em produção (`network_mode: host`).
 - `infra/compose.yaml` — serviço `galene` no dev local (build a partir de
-  `galene/`, porta `8000` publicada, TURN desligado).
+  `apps/webconference/`, porta `8000` publicada, TURN desligado).
 - `deploy/nginx/meet.https.conf` — vhost TLS `meet.jogos.social.br` →
   proxy para o Galene.
 - `.github/workflows/deploy.yml` — build da imagem, volumes e start.
 
 > `deploy/galene/` **não existe mais**: `Dockerfile`, `patches/`, `templates/`,
-> `static/indies.css` e a documentação foram consolidados em `galene/`.
+> `static/indies.css` e a documentação foram consolidados em `apps/webconference/`.
 
 ## Topologia
 
@@ -63,16 +63,16 @@ docker compose -f infra/compose.yaml up -d galene
 ```
 
 - Cliente (escolha de sala): `http://localhost:8000`.
-- Sem variáveis extras: `lib/galene.js` usa `MEET_URL=ws://localhost:8000` e a
+- Sem variáveis extras: `apps/web/lib/galene.js` usa `MEET_URL=ws://localhost:8000` e a
   chave de desenvolvimento fixa quando as envs não existem.
-- O grupo provisionado pelo app cai em `galene/groups/<estudio>.json`
+- O grupo provisionado pelo app cai em `apps/webconference/groups/<estudio>.json`
   (bind-mount) e o Galene faz hot-reload. As salas (`<estudio>/<reuniao>`) são
   resolvidas por esse arquivo do estúdio — não há arquivo por reunião.
 - Diferenças para produção: porta `8000` publicada (sem `network_mode: host`),
   `-turn ""` e sem `data/config.json` (com `-insecure` a `proxyURL` é
   opcional).
 
-Ao alterar `galene/static/` ou qualquer `.go`, reconstrua a imagem — o compose
+Ao alterar `apps/webconference/static/` ou qualquer `.go`, reconstrua a imagem — o compose
 só recompila quando ela não existe:
 
 ```sh
@@ -127,7 +127,7 @@ O workflow `deploy.yml` já cuida de:
 - gravar `data/config.json` com `"proxyURL"` (base https derivada de
   `MEET_URL`) — sem isso o Galene anuncia `ws://` e o WebSocket falha em
   página https (veja "Solução de problemas");
-- build da imagem `indies-galene:galene-1.2.1` a partir de `galene/` (compila a
+- build da imagem `indies-galene:galene-1.2.1` a partir de `apps/webconference/` (compila a
   árvore já com as customizações aplicadas; não clona nem aplica patches no
   build);
 - `up --force-recreate indies-app galene` e `up nginx` (recriação do nginx só
@@ -163,39 +163,39 @@ docker compose -f compose.yaml up -d --force-recreate galene
 
 Ao rebasear para uma tag nova do upstream, a tag da imagem muda; atualize-a nos
 **três** lugares (`deploy/compose.yaml`, `infra/compose.yaml` e
-`.github/workflows/deploy.yml`) seguindo o runbook em `galene/UPSTREAM.md`.
+`.github/workflows/deploy.yml`) seguindo o runbook em `apps/webconference/UPSTREAM.md`.
 
 ## Customização do cliente
 
-As customizações do cliente vivem **na árvore do subprojeto** (`galene/static/`)
+As customizações do cliente vivem **na árvore do subprojeto** (`apps/webconference/static/`)
 e são versionadas junto com o código — nada é editado à mão dentro do container
 e não há arquivos de patch. Quem explica o porquê de cada uma é
-[`galene/CUSTOMIZATIONS.md`](../../galene/CUSTOMIZATIONS.md); o contrato com o
+[`apps/webconference/CUSTOMIZATIONS.md`](../../apps/webconference/CUSTOMIZATIONS.md); o contrato com o
 upstream e o procedimento de rebase estão em
-[`galene/UPSTREAM.md`](../../galene/UPSTREAM.md).
+[`apps/webconference/UPSTREAM.md`](../../apps/webconference/UPSTREAM.md).
 
-| #                          | Efeito                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1                          | Mantém o `?token=` (sessionStorage **por sala**) ao dar refresh — evita o "softlock" de login e o token de uma sala não é oferecido em outra                                 |
-| 2                          | Painel esquerdo mostra a contagem de participantes (antes repetia o nome do estúdio, que já está na barra superior)                                                          |
-| 3                          | Injeta `<link href="/indies.css">` após o `galene.css` no `head`                                                                                                             |
-| 4                          | Adiciona a classe `peer-screenshare` ao tile de compartilhamento de tela                                                                                                     |
-| 5                          | Com screenshare ativo, as telas ficam no topo com destaque (uma = palco em linha inteira; várias = grade) e as câmeras viram faixa de miniaturas (padrão Teams/Zoom/Discord) |
-| 6                          | Avatar do perfil na lista de participantes, publicado por `setdata` e restrito ao nosso Cloudinary (ver "Avatar" abaixo)                                                     |
-| 7                          | Sai da sala quando o organizador encerra a reunião (reage ao `status.locked`)                                                                                                |
-| 8                          | Saída que funciona: "Entrar novamente" (token do sessionStorage) ou "Voltar para a plataforma" (`?back=`) — antes caía num formulário de senha que nunca autentica           |
-| 9                          | Escolha do dispositivo de reprodução (saída de áudio) no painel de opções via `setSinkId` em cada tile; sem a API (Firefox/Safari) o controle é escondido                    |
-| 10                         | Controles do tile (play, mudo, PiP, tela cheia) respondem de novo: o rótulo do nome não engole o clique                                                                      |
-| 11                         | "Noise suppression" deixa de desligar o cancelamento de eco (microfonia com mais de uma pessoa no mesmo ambiente) e o painel traz a dica de fone                             |
-| 12                         | Tela de entrada com prévia, medidor e escolha de dispositivos antes de publicar                                                                                              |
-| 15                         | Barra de controles flutuante com ícone + rótulo, e botão "Parar tela"                                                                                                        |
-| 17                         | Chat na barra flutuante e painel ancorado **acima** dela no mobile (a barra continua visível); a sala entra com o chat fechado                                               |
-| 18                         | Microfone liga sob demanda: sem mídia publicada pede **só** o áudio; track encerrada pelo sistema é readquirida                                                              |
-| 19                         | Sem token, o Galene redireciona para `/estudios/<slug>/reunioes` (`authPortal` no grupo) em vez de mostrar o formulário de senha                                             |
-| `galene/static/indies.css` | Skin da marca: superfícies planas, cantos arredondados, paleta roxa; e o modo palco+faixa (`#peers.has-screenshare`, com `--thumb-w`/`--thumb-h` lidos pelo JS)              |
+| #                                      | Efeito                                                                                                                                                                       |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1                                      | Mantém o `?token=` (sessionStorage **por sala**) ao dar refresh — evita o "softlock" de login e o token de uma sala não é oferecido em outra                                 |
+| 2                                      | Painel esquerdo mostra a contagem de participantes (antes repetia o nome do estúdio, que já está na barra superior)                                                          |
+| 3                                      | Injeta `<link href="/indies.css">` após o `galene.css` no `head`                                                                                                             |
+| 4                                      | Adiciona a classe `peer-screenshare` ao tile de compartilhamento de tela                                                                                                     |
+| 5                                      | Com screenshare ativo, as telas ficam no topo com destaque (uma = palco em linha inteira; várias = grade) e as câmeras viram faixa de miniaturas (padrão Teams/Zoom/Discord) |
+| 6                                      | Avatar do perfil na lista de participantes, publicado por `setdata` e restrito ao nosso Cloudinary (ver "Avatar" abaixo)                                                     |
+| 7                                      | Sai da sala quando o organizador encerra a reunião (reage ao `status.locked`)                                                                                                |
+| 8                                      | Saída que funciona: "Entrar novamente" (token do sessionStorage) ou "Voltar para a plataforma" (`?back=`) — antes caía num formulário de senha que nunca autentica           |
+| 9                                      | Escolha do dispositivo de reprodução (saída de áudio) no painel de opções via `setSinkId` em cada tile; sem a API (Firefox/Safari) o controle é escondido                    |
+| 10                                     | Controles do tile (play, mudo, PiP, tela cheia) respondem de novo: o rótulo do nome não engole o clique                                                                      |
+| 11                                     | "Noise suppression" deixa de desligar o cancelamento de eco (microfonia com mais de uma pessoa no mesmo ambiente) e o painel traz a dica de fone                             |
+| 12                                     | Tela de entrada com prévia, medidor e escolha de dispositivos antes de publicar                                                                                              |
+| 15                                     | Barra de controles flutuante com ícone + rótulo, e botão "Parar tela"                                                                                                        |
+| 17                                     | Chat na barra flutuante e painel ancorado **acima** dela no mobile (a barra continua visível); a sala entra com o chat fechado                                               |
+| 18                                     | Microfone liga sob demanda: sem mídia publicada pede **só** o áudio; track encerrada pelo sistema é readquirida                                                              |
+| 19                                     | Sem token, o Galene redireciona para `/estudios/<slug>/reunioes` (`authPortal` no grupo) em vez de mostrar o formulário de senha                                             |
+| `apps/webconference/static/indies.css` | Skin da marca: superfícies planas, cantos arredondados, paleta roxa; e o modo palco+faixa (`#peers.has-screenshare`, com `--thumb-w`/`--thumb-h` lidos pelo JS)              |
 
 O `displayName` é gravado no arquivo do **estúdio** no provisionamento
-(`lib/galene.js` → `ensureStudioGroup(studioSlug, displayName)`) e herdado por
+(`apps/web/lib/galene.js` → `ensureStudioGroup(studioSlug, displayName)`) e herdado por
 todas as salas dele.
 
 ### Avatar do participante
@@ -271,7 +271,7 @@ dividem o topo em grade — e as câmeras descem como miniaturas centralizadas,
 sempre visíveis na parte de baixo.
 
 Para calibrar o tamanho das miniaturas e a altura do palco, ajuste em
-`galene/static/indies.css` as variáveis `--thumb-w`/`--thumb-h` do `#peers` (a
+`apps/webconference/static/indies.css` as variáveis `--thumb-w`/`--thumb-h` do `#peers` (a
 faixa mobile fica no `@media (max-width:1024px)`). O `resizePeersScreenshare`
 lê essas variáveis via `getComputedStyle` a cada redimensionamento, então não
 há nada a mexer no JS.
@@ -320,7 +320,7 @@ Duas mudanças na customização 11:
    rótulo não falava de eco) — um caminho silencioso para a microfonia. Agora a
    caixa governa só `noiseSuppression` e `autoGainControl`. Não há como desligar
    o AEC pela interface: de propósito, e a razão está em
-   [`galene/CUSTOMIZATIONS.md`](../../galene/CUSTOMIZATIONS.md) (customização 11).
+   [`apps/webconference/CUSTOMIZATIONS.md`](../../apps/webconference/CUSTOMIZATIONS.md) (customização 11).
 2. **A dica no painel de opções** (`#audio-feedback-hint`) orienta quem está na
    mesma sala: usar fone de ouvido e escolher a saída em **Speakers**
    (customização 9). Essa é a única medida que resolve o caso acústico — e antes
@@ -358,7 +358,7 @@ tela cheia e parar executam a ação — na grade e no modo palco.
 | Certificado inválido no navegador                       | SAN `meet` ainda não emitido                                                   | Atualizar `CERTBOT_DOMAIN` e rodar `deploy-infra` (ou renovação)                                                   |
 | 502 no `meet.jogos.social.br`                           | nginx não recriado com `extra_hosts`                                           | `docker compose up -d --no-deps nginx`                                                                             |
 | JWT rejeitado (`invalid signature`)                     | `GALENE_AUTH_SECRET` diverge da `authKeys`                                     | Regenerar grupos com a secret correta (hot-reload)                                                                 |
-| Sala não carrega / some depois de um deploy             | Campo desconhecido no `groups/<estudio>.json`                                  | O Galene lê o grupo com `DisallowUnknownFields`: conferir o JSON gravado por `lib/galene.js`                       |
+| Sala não carrega / some depois de um deploy             | Campo desconhecido no `groups/<estudio>.json`                                  | O Galene lê o grupo com `DisallowUnknownFields`: conferir o JSON gravado por `apps/web/lib/galene.js`              |
 | Cliente tenta `ws://` (Mixed Content / "Not Connected") | `data/config.json` sem `proxyURL`                                              | Gravar `"proxyURL": "https://meet.jogos.social.br"` (deploy ou manual) e `docker restart galene`                   |
 | Refresh na sala pede login (usuário/senha)              | Galene remove o `?token=` da URL após o join                                   | Usar a imagem `indies-galene:galene-1.2.1` (customização 1) — exige `--force-recreate galene`                      |
 | Às vezes a sala abre na tela de login do Galene         | Link sem `?token=` (histórico, nova aba) ou token de outra sala                | Imagem com as customizações 1 (chave por sala) e 19 (`authPortal`): sem token, o Galene volta ao painel do estúdio |

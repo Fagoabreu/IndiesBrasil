@@ -19,7 +19,8 @@ const path = require("node:path");
 const Module = require("node:module");
 const { pathToFileURL } = require("node:url");
 
-const ROOT = process.cwd();
+const REPO_ROOT = path.resolve(__dirname, "..");
+const ROOT = path.join(REPO_ROOT, "apps", "web");
 const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "coverage", "public", "docs", "deploy"]);
 
 // ── Alias `@/` (jsconfig `paths`) ──
@@ -87,10 +88,12 @@ let failures = 0;
 
 // ── 1. Instruções sincronizadas ──
 const SECTION = "## Upload de imagem (obrigatorio)";
-const files = ["CLAUDE.md", ".deepseek/instructions.md"];
+const mirror = ".deepseek/instructions.md";
+const files = ["CLAUDE.md"];
+if (fs.existsSync(path.join(REPO_ROOT, mirror))) files.push(mirror);
 
 function sectionOf(file) {
-  const text = fs.readFileSync(file, "utf8");
+  const text = fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
   const start = text.indexOf(SECTION);
   if (start < 0) return null;
   // Até a próxima seção de nível 2
@@ -110,7 +113,7 @@ for (const { file, body } of sections) {
   }
 }
 
-if (sections.every((s) => s.body)) {
+if (sections.length === 2 && sections.every((s) => s.body)) {
   const [a, b] = sections;
   if (a.body === b.body) console.log("  OK: as duas secoes sao identicas");
   else {

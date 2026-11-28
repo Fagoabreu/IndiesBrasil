@@ -57,7 +57,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - uploads-data:/app/public/uploads
+      - uploads-data:/app/apps/web/public/uploads
       - postgres-certs:/etc/ssl/postgres
       # Volume compartilhado com o Galene (uid 1001 nos dois containers):
       # o app provisiona groups/<room>.json e o Galene faz hot-reload.

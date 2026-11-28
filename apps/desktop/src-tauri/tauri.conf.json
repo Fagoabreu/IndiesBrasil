@@ -1,0 +1,27 @@
+{
+  "productName": "Jogos Social",
+  "version": "0.1.0",
+  "identifier": "br.social.jogos.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Jogos Social",
+        "width": 1100,
+        "height": 780
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' https://jogos.social.br https://res.cloudinary.com; style-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}

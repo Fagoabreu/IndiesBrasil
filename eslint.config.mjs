@@ -21,7 +21,7 @@ const config = [
 
   // Jest config
   {
-    files: ["tests/**/*.js", "tests/**/*.jsx", "**/*.test.js", "**/*.spec.js"],
+    files: ["apps/web/tests/**/*.js", "apps/web/tests/**/*.jsx", "**/*.test.js", "**/*.spec.js"],
     plugins: { jest },
     languageOptions: {
       globals: {
@@ -54,6 +54,13 @@ const config = [
   },
   ...next,
   ...nextVitals,
+  {
+    settings: { next: { rootDir: "apps/web/" } },
+  },
+  {
+    files: ["apps/desktop/src/**/*.jsx"],
+    rules: { "@next/next/no-img-element": "off" },
+  },
 
   // Prettier desativa regras conflitantes
   prettier,
@@ -62,20 +69,25 @@ const config = [
     ignores: [
       "node_modules",
       ".next",
+      "apps/web/.next/",
       "dist",
+      "apps/desktop/dist/",
+      "apps/desktop/src-tauri/target/",
+      "apps/desktop/src-tauri/gen/",
       "coverage",
       "infra/**/*.js",
-      // Código vendorizado do subprojeto Galene: o cliente web em galene/static
+      "apps/web/infra/**/*.js",
+      // Código vendorizado do subprojeto Galene: o cliente web em apps/webconference/static
       // é do upstream (jech/galene) e só recebe os nossos patches. Reformatar
       // quebraria os contextos dos patches e o diff contra a tag base — ver
-      // galene/UPSTREAM.md. As customizações são revisadas junto com a árvore.
-      "galene/**/*.js",
+      // apps/webconference/UPSTREAM.md. As customizações são revisadas junto com a árvore.
+      "apps/webconference/**/*.js",
       // Cópias de `@ffmpeg/core` e `@ffmpeg/ffmpeg` feitas por
       // `scripts/sync-ffmpeg-core.js` para servir o core do compressor de
       // vídeo. São minificadas/vendorizadas, não existem num clone limpo (a
       // pasta é gitignored) e fazem `npm run lint` falhar com dezenas de erros
       // de `no-undef`/`no-redeclare` que não são nossos para corrigir.
-      "public/ffmpeg/",
+      "apps/web/public/ffmpeg/",
       ".deepseek/",
       ".vscode/",
       "**/*.json",
