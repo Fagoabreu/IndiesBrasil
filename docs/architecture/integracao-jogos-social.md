@@ -1,6 +1,6 @@
 # ADR — Integração incremental do Jogos Social
 
-**Estado:** adotado. Os workspaces web e desktop foram implementados. Autenticação desktop e distribuição são etapas posteriores.
+**Estado:** adotado. Os workspaces web e desktop foram implementados e a autenticação desktop pelo navegador do sistema (PKCE + loopback) está implementada; distribuição de jogos é etapa posterior.
 
 ## Decisão
 
@@ -22,7 +22,7 @@ A web e o desktop são npm Workspaces com lockfile na raiz. Introduzir `packages
 
 1. Fixar a linha de base e o [mapa dos contratos v1](contratos-api-v1.md).
 2. Adicionar o desktop com catálogo público. Comparar estúdios e jogos apresentados pela web e pelo desktop no Windows 10/11 e no Linux.
-3. Projetar autenticação desktop pelo navegador do sistema com código de uso único e PKCE como opção a validar. Demonstrar vínculo ao mesmo usuário, expiração, revogação e respeito às permissões.
+3. Autenticar o desktop pelo navegador do sistema com código de uso único e PKCE. **Implementado** com `GET /desktop/autorizar`, `POST /api/v1/desktop/authorize` e `POST/GET/DELETE /api/v1/desktop/session`, que vinculam a sessão ao mesmo usuário, expiram em 8 horas e reavaliam `read:session` a cada leitura — ver o [mapa dos contratos](contratos-api-v1.md#desktop-navegador-do-sistema-pkce-e-loopback). Fica para a etapa seguinte guardar o token no cofre do sistema operacional e distribuir a aplicação assinada.
 4. Vincular distribuição ao `games.id`. Testar upload privado, integridade, varredura, aprovação e bloqueio de artefatos reprovados antes de disponibilizar downloads. Exigir confirmação para executar instaladores.
 5. Validar URLs públicas, Galene e reversão do deploy antes do rollout.
 

@@ -2,6 +2,7 @@ import database from "infra/database";
 import { UnauthorizedError } from "infra/errors";
 import crypto from "node:crypto";
 const EXPIRATION_IN_MILLISECONDS = 1000 * 60 * 60 * 24 * 30; // 30 Days
+const DESKTOP_EXPIRATION_IN_MILLISECONDS = 1000 * 60 * 60 * 8; // 8 Hours
 const ABSOLUTE_MAX_SESSION_MS = 1000 * 60 * 60 * 24 * 90; // 90 Days absolute max
 
 /**
@@ -90,26 +91,37 @@ async function findOneValidByToken(sessionToken, client = "web") {
   }
 }
 
-async function create(userId) {
+/**
+ * Cria a sessão de um usuário.
+ *
+ * `client` é explícito mesmo quando o banco tem `default 'web'`: o `INSERT` que
+ * depende de `default` esconde a decisão de qual cliente está entrando. Com o
+ * valor na consulta, quem lê o código vê que existe mais de um tipo de sessão —
+ * e as duas não se misturam na hora de autenticar.
+ *
+ * @param {string} userId
+ * @param {"web"|"desktop"} [client]
+ */
+async function create(userId, client = "web") {
   const token = crypto.randomBytes(48).toString("hex");
-  const expiresAt = getExpitationDate();
-  const newSession = await runInsertQuery(hashToken(token), userId, expiresAt);
+  const expiresAt = getExpitationDate(client);
+  const newSession = await runInsertQuery(hashToken(token), userId, expiresAt, client);
 
   // O token cru existe só aqui e no cookie do cliente: é o único momento em que
   // ele é conhecido pelo servidor.
   return { ...newSession, token };
 
-  async function runInsertQuery(hashedToken, userId, expiresAt) {
+  async function runInsertQuery(hashedToken, userId, expiresAt, client) {
     const results = await database.query({
       text: `
         Insert into
-          sessions(token,user_id,expires_at)
+          sessions(token,user_id,expires_at,client)
         values
-          ($1,$2,$3)
+          ($1,$2,$3,$4)
         returning
           *
       ;`,
-      values: [hashedToken, userId, expiresAt],
+      values: [hashedToken, userId, expiresAt, client],
     });
     return results.rows[0];
   }
@@ -170,8 +182,17 @@ async function expireById(sessionId) {
   }
 }
 
-function getExpitationDate() {
-  return new Date(Date.now() + EXPIRATION_IN_MILLISECONDS);
+/**
+ * Validade da sessão, por cliente.
+ *
+ * A sessão do aplicativo é curta de propósito: ela vive fora do navegador, não
+ * tem cookie `httpOnly` protegendo o token e não pode ser encerrada a partir de
+ * outra aba. Oito horas cobrem um dia de uso e limitam o estrago de um token
+ * copiado do disco; a web mantém os 30 dias de sempre.
+ */
+function getExpitationDate(client = "web") {
+  const lifetime = client === "desktop" ? DESKTOP_EXPIRATION_IN_MILLISECONDS : EXPIRATION_IN_MILLISECONDS;
+  return new Date(Date.now() + lifetime);
 }
 
 /**
@@ -217,12 +238,15 @@ async function invalidateAllUserSessions(userId, { exceptSessionId = null } = {}
  *
  * Não lança — ao contrário de `findOneValidByToken`, que é o certo para
  * autenticar e o errado para "descobrir qual sessão preservar". Aceita as duas
- * formas de token (hash e texto plano legado), como a leitura principal.
+ * formas de token (hash e texto plano legado), como a leitura principal, e
+ * filtra por `client` pelo mesmo motivo: a sessão preservada ao trocar a senha é
+ * a do navegador que fez a troca, nunca a do aplicativo.
  *
  * @param {string|undefined} token
+ * @param {"web"|"desktop"} [client]
  * @returns {Promise<string|null>}
  */
-async function findIdByToken(token) {
+async function findIdByToken(token, client = "web") {
   if (!token) return null;
 
   const result = await database.query({
@@ -230,10 +254,10 @@ async function findIdByToken(token) {
       SELECT id
       FROM sessions
       WHERE (token = $1 OR token = $2)
-        AND client = 'web'
+        AND client = $3
         AND expires_at > now()
       LIMIT 1`,
-    values: [hashToken(token), token],
+    values: [hashToken(token), token, client],
   });
 
   return result.rows[0]?.id ?? null;
@@ -259,6 +283,17 @@ async function issueDesktopCode(browserSessionId, { code_challenge, redirect_uri
   return code;
 }
 
+/**
+ * Troca o `code` de uso único por uma sessão de aplicativo.
+ *
+ * Tudo acontece em uma transação porque duas coisas não podem competir: o mesmo
+ * `code` ser trocado duas vezes (o `DELETE ... RETURNING` garante uso único) e a
+ * troca escapar de um encerramento global de sessões (`lockUserSessions` usa a
+ * mesma trava de `invalidateAllUserSessions`). A validade de 8 horas está em SQL
+ * porque o relógio que vale aqui é o do banco, não o do processo Node —
+ * `DESKTOP_EXPIRATION_IN_MILLISECONDS` é a mesma duração para quem cria sessão
+ * fora desta consulta.
+ */
 async function exchangeDesktopCode(code, verifier, redirectUri) {
   const codeHash = hashToken(code);
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
@@ -313,6 +348,7 @@ const session = {
   expireById,
   invalidateAllUserSessions,
   EXPIRATION_IN_MILLISECONDS,
+  DESKTOP_EXPIRATION_IN_MILLISECONDS,
   ABSOLUTE_MAX_SESSION_MS,
 };
 

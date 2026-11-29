@@ -13,7 +13,7 @@ export default createRouter()
     return next();
   })
   .post(controller.rateLimitBy({ limiter: rateLimit.limiters.write }), exchange)
-  .get(read)
+  .get(authenticate, controller.canRequest("read:session"), read)
   .delete(revoke)
   .handler({
     ...controller.errorHandlers,
@@ -46,10 +46,28 @@ function getToken(req) {
   return token;
 }
 
-async function read(req, res) {
+/**
+ * Resolve a sessão do aplicativo a partir do `Authorization: Bearer`.
+ *
+ * `client: "desktop"` não é detalhe: é o que separa os dois tipos de sessão. Sem
+ * ele, um token da web (ou um cookie vazado) autenticaria o aplicativo — e a
+ * sessão do aplicativo, que vive 8 horas e fica fora do navegador, autenticaria
+ * a web.
+ *
+ * A permissão não é checada aqui: `controller.canRequest("read:session")` vem no
+ * encadeamento da rota, como em todas as outras. Antes essa checagem era chamada
+ * à mão dentro do handler, o que a tornava invisível para quem lê a rota e
+ * impedia o roteador de aplicá-la a futuras rotas do mesmo recurso.
+ */
+async function authenticate(req, res, next) {
   const desktopSession = await controller.injectAuthenticatedUser(req, getToken(req), "desktop");
+  // `undefined` quando a conta está bloqueada: `injectAuthenticatedUser` injeta o
+  // visitante anônimo, e uma sessão de aplicativo sem usuário não é sessão.
   if (!desktopSession) throw new UnauthorizedError({ message: "A sessão do aplicativo foi encerrada." });
-  await controller.canRequest("read:session")(req, res, () => {});
+  return next();
+}
+
+function read(req, res) {
   const { id, username } = req.context.user;
   return res.status(200).json({ id, username });
 }

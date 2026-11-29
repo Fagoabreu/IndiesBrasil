@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -18,7 +19,31 @@ const NETWORK_ERROR: &str = "Não foi possível conectar à conta. Tente novamen
 const CALLBACK_LIMIT: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
-pub struct DesktopSession(Mutex<Option<String>>);
+pub struct DesktopSession {
+    token: Mutex<Option<String>>,
+    /// Marca de "há um login em andamento".
+    ///
+    /// Antes esse controle era feito guardando o próprio `Mutex` do token durante
+    /// os até 5 minutos do fluxo do navegador. O efeito era pior do que o
+    /// problema: `desktop_account` e `desktop_logout` ficavam bloqueados esperando
+    /// o mesmo `Mutex`, então a janela parecia travada justamente enquanto a
+    /// pessoa navegava para autorizar. Agora o token só é trancado nos instantes
+    /// em que é lido ou escrito, e quem serializa os logins é esta flag.
+    login_in_flight: AtomicBool,
+}
+
+/// Liberta a flag de login mesmo quando o fluxo retorna cedo ou entra em pânico.
+///
+/// Sem o `Drop`, um `return` antes do fim (erro de rede, janela fechada, pânico)
+/// deixaria `login_in_flight` em `true` para sempre — e o botão "entrar" do
+/// aplicativo ficaria morto até reiniciar o programa.
+struct LoginInFlight<'a>(&'a AtomicBool);
+
+impl Drop for LoginInFlight<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct Account {
@@ -142,8 +167,11 @@ pub async fn desktop_login(
     client: State<'_, Client>,
     session: State<'_, DesktopSession>,
 ) -> Result<Account, String> {
-    let mut credentials = session.0.try_lock().map_err(|_| "Já há uma operação de conta em andamento.")?;
-    if credentials.is_some() {
+    if session.login_in_flight.swap(true, Ordering::SeqCst) {
+        return Err("Já há uma operação de conta em andamento.".into());
+    }
+    let _in_flight = LoginInFlight(&session.login_in_flight);
+    if session.token.lock().await.is_some() {
         return Err("Saia da conta atual antes de iniciar outro login.".into());
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).await
@@ -169,7 +197,9 @@ pub async fn desktop_login(
         .json().await.map_err(|_| NETWORK_ERROR)?;
     match fetch_account(&client, &access.access_token).await {
         Ok(Some(account)) => {
-            *credentials = Some(access.access_token);
+            // O `Mutex` é trancado só aqui, no fim: durante o fluxo do navegador
+            // ele fica livre para `desktop_account` e `desktop_logout`.
+            *session.token.lock().await = Some(access.access_token);
             Ok(account)
         }
         result => {
@@ -184,11 +214,16 @@ pub async fn desktop_account(
     client: State<'_, Client>,
     session: State<'_, DesktopSession>,
 ) -> Result<Option<Account>, String> {
-    let mut credentials = session.0.lock().await;
-    let Some(token) = credentials.as_ref() else { return Ok(None) };
-    let account = fetch_account(&client, token).await?;
+    let Some(token) = session.token.lock().await.clone() else { return Ok(None) };
+    let account = fetch_account(&client, &token).await?;
     if account.is_none() {
-        *credentials = None;
+        // Só descarta se o token ainda for o que consultamos: se a pessoa saiu e
+        // entrou de novo enquanto a rede respondia, a sessão nova não pode ser
+        // apagada por causa da resposta atrasada da antiga.
+        let mut credentials = session.token.lock().await;
+        if credentials.as_deref() == Some(token.as_str()) {
+            *credentials = None;
+        }
     }
     Ok(account)
 }
@@ -202,9 +237,10 @@ async fn revoke(client: &Client, token: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn desktop_logout(client: State<'_, Client>, session: State<'_, DesktopSession>) -> Result<(), String> {
-    let mut credentials = session.0.lock().await;
-    if let Some(token) = credentials.as_ref() {
-        revoke(&client, token).await?;
+    let Some(token) = session.token.lock().await.clone() else { return Ok(()) };
+    revoke(&client, &token).await?;
+    let mut credentials = session.token.lock().await;
+    if credentials.as_deref() == Some(token.as_str()) {
         *credentials = None;
     }
     Ok(())

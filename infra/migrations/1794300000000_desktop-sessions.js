@@ -8,6 +8,10 @@ exports.up = (pgm) => {
     challenge: { type: "text", notNull: true },
     redirect_uri: { type: "text", notNull: true },
     expires_at: { type: "timestamptz", notNull: true },
+    // Igual às outras tabelas: sem `created_at` não dá para responder "quando
+    // este código foi emitido" ao investigar um relato de login estranho, e a
+    // tabela é justamente o registro dos pedidos de autorização.
+    created_at: { type: "timestamptz", notNull: true, default: pgm.func("timezone('utc',now())") },
   });
   pgm.createIndex("desktop_authorization_codes", "browser_session_id");
   pgm.createIndex("desktop_authorization_codes", "expires_at");
