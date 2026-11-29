@@ -44,6 +44,62 @@ function CatalogCard({ item, section }) {
   );
 }
 
+function DesktopAccount() {
+  const [account, setAccount] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!account || pending) return;
+    let cancelled = false;
+    async function verify() {
+      try {
+        const active = await invoke("desktop_account");
+        if (!cancelled && !active) {
+          setAccount(null);
+          setError("Sua sessão terminou. Entre novamente.");
+        }
+      } catch {
+        // Uma falha de conexão não invalida a credencial.
+      }
+    }
+    const interval = window.setInterval(verify, 60_000);
+    window.addEventListener("focus", verify);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", verify);
+    };
+  }, [account, pending]);
+
+  async function changeSession() {
+    setPending(true);
+    setError("");
+    try {
+      if (account) {
+        await invoke("desktop_logout");
+        setAccount(null);
+      } else {
+        setAccount(await invoke("desktop_login"));
+      }
+    } catch (message) {
+      setError(typeof message === "string" ? message : "Não foi possível alterar a sessão.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="account">
+      {account && <span>{account.username}</span>}
+      <button type="button" disabled={pending} onClick={changeSession}>
+        {pending ? (account ? "Saindo…" : "Aguardando navegador…") : account ? "Sair" : "Entrar"}
+      </button>
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
 function App() {
   const [section, setSection] = useState("games");
   const [draft, setDraft] = useState("");
@@ -85,6 +141,7 @@ function App() {
             </button>
           ))}
         </nav>
+        {isTauri() && <DesktopAccount />}
       </header>
       <section aria-labelledby="catalog-heading">
         <div className="toolbar">

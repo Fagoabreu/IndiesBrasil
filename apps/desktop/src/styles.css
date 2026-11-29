@@ -109,3 +109,14 @@ p {
   justify-content: center;
   margin-top: 1.5rem;
 }
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account [role="alert"] {
+  color: #ffb9bd;
+}

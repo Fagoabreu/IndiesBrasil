@@ -195,8 +195,8 @@ function injectAnonymousUser(request) {
   };
 }
 
-async function injectAuthenticatedUser(request, sessionToken) {
-  const sessionObject = await session.findOneValidByToken(sessionToken);
+async function injectAuthenticatedUser(request, sessionToken, client = "web") {
+  const sessionObject = await session.findOneValidByToken(sessionToken, client);
   const userObject = await user.findOneById(sessionObject.user_id);
 
   // Usuários bloqueados são tratados como anônimos: perdem todas as
@@ -211,6 +211,7 @@ async function injectAuthenticatedUser(request, sessionToken) {
     ...request.context,
     user: userObject,
   };
+  return sessionObject;
 }
 
 function canRequest(feature) {

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/router";
 import { Heading, Button, FormControl, TextInput, Stack, Spinner } from "@primer/react";
 import { useUser } from "@/context/UserContext";
+import { desktopReturnPath } from "@/lib/desktop-authorization";
 import styles from "./Login.module.css";
 import StatusMessageComponent from "@/components/StatusMessage/StatusMessageComponent";
 
@@ -32,7 +33,7 @@ export default function Login() {
 
       if (response.ok) {
         await fetchUser();
-        router.push("/");
+        router.push(desktopReturnPath(router.query.desktopReturn));
         return;
       }
 

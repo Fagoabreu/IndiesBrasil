@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod desktop_auth;
+
 use std::time::Duration;
 use serde::Deserialize;
 
@@ -22,12 +24,12 @@ async fn list_catalog(
     }
 
     let url = match section {
-        Section::Games => "https://jogos.social.br/api/v1/games",
-        Section::Studios => "https://jogos.social.br/api/v1/studios",
+        Section::Games => "/api/v1/games",
+        Section::Studios => "/api/v1/studios",
     };
     let request_failed = |_| "Falha ao consultar o catálogo.".to_string();
     let response = client
-        .get(url)
+        .get(format!("{}{url}", desktop_auth::origin()))
         .query(&[("page", page.to_string()), ("limit", "20".into()), ("search", search)])
         .send()
         .await
@@ -44,7 +46,9 @@ fn main() {
         .expect("falha ao inicializar o cliente HTTP");
     tauri::Builder::default()
         .manage(client)
-        .invoke_handler(tauri::generate_handler![list_catalog])
+        .manage(desktop_auth::DesktopSession::default())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![list_catalog, desktop_auth::desktop_login, desktop_auth::desktop_account, desktop_auth::desktop_logout])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar Jogos Social");
 }

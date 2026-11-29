@@ -38,7 +38,7 @@ function hashToken(token) {
  * (48 bytes) e o hash tem 64, então um valor nunca casa a coluna do outro por
  * acidente.
  */
-async function findOneValidByToken(sessionToken) {
+async function findOneValidByToken(sessionToken, client = "web") {
   const hashedToken = hashToken(sessionToken);
   const sessionFound = await runSelectQuery(sessionToken, hashedToken);
 
@@ -57,12 +57,13 @@ async function findOneValidByToken(sessionToken) {
       from
         sessions
       where
-        (token = $1 or token = $2)
+        (token = $1 or ($3 = 'web' and token = $2))
+        and client = $3
         and expires_at > now()
         and created_at > now() - interval '90 days'
       limit
         1;`,
-      values: [hashedToken, sessionToken],
+      values: [hashedToken, sessionToken, client],
     });
 
     if (results.rowCount === 0) {
@@ -196,15 +197,18 @@ function getExpitationDate() {
  * @param {{ exceptSessionId?: string|null }} [options]
  */
 async function invalidateAllUserSessions(userId, { exceptSessionId = null } = {}) {
-  await database.query({
-    text: `
+  await database.transaction(async (client) => {
+    await lockUserSessions(client, userId);
+    await client.query({
+      text: `
       UPDATE sessions
       SET expires_at = NOW() - interval '1 year',
           updated_at = NOW()
       WHERE user_id = $1
         AND expires_at > NOW()
         AND ($2::uuid IS NULL OR id <> $2::uuid)`,
-    values: [userId, exceptSessionId],
+      values: [userId, exceptSessionId],
+    });
   });
 }
 
@@ -226,6 +230,7 @@ async function findIdByToken(token) {
       SELECT id
       FROM sessions
       WHERE (token = $1 OR token = $2)
+        AND client = 'web'
         AND expires_at > now()
       LIMIT 1`,
     values: [hashToken(token), token],
@@ -234,7 +239,73 @@ async function findIdByToken(token) {
   return result.rows[0]?.id ?? null;
 }
 
+async function lockUserSessions(client, userId) {
+  await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+}
+
+async function issueDesktopCode(browserSessionId, { code_challenge, redirect_uri }) {
+  const code = crypto.randomBytes(32).toString("base64url");
+  const result = await database.query({
+    text: `
+      WITH cleanup AS (DELETE FROM desktop_authorization_codes WHERE expires_at <= now())
+      INSERT INTO desktop_authorization_codes (code_hash, browser_session_id, challenge, redirect_uri, expires_at)
+      SELECT $1, id, $3, $4, now() + interval '2 minutes'
+      FROM sessions WHERE id = $2 AND client = 'web' AND expires_at > now()
+        AND created_at > now() - interval '90 days'
+    `,
+    values: [hashToken(code), browserSessionId, code_challenge, redirect_uri],
+  });
+  if (!result.rowCount) throw new UnauthorizedError({ message: "A sessão web expirou. Entre novamente." });
+  return code;
+}
+
+async function exchangeDesktopCode(code, verifier, redirectUri) {
+  const codeHash = hashToken(code);
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  const token = crypto.randomBytes(48).toString("hex");
+  return database.transaction(async (client) => {
+    const {
+      rows: [owner],
+    } = await client.query(
+      `SELECT s.user_id FROM desktop_authorization_codes c JOIN sessions s ON s.id = c.browser_session_id
+       WHERE c.code_hash = $1 AND c.challenge = $2 AND c.redirect_uri = $3 AND c.expires_at > now()`,
+      [codeHash, challenge, redirectUri],
+    );
+    const unauthorized = () => new UnauthorizedError({ message: "Código inválido, usado ou expirado." });
+    if (!owner) throw unauthorized();
+    // Serializa a troca com o encerramento global de sessões ao trocar a senha.
+    await lockUserSessions(client, owner.user_id);
+    const {
+      rows: [created],
+    } = await client.query(
+      `WITH consumed AS (
+         DELETE FROM desktop_authorization_codes c USING sessions s
+         WHERE c.code_hash = $1 AND c.challenge = $2 AND c.redirect_uri = $3 AND c.expires_at > clock_timestamp()
+           AND s.id = c.browser_session_id AND s.client = 'web' AND s.expires_at > clock_timestamp()
+           AND s.created_at > clock_timestamp() - interval '90 days'
+         RETURNING s.user_id
+       )
+       INSERT INTO sessions (token, user_id, expires_at, client)
+       SELECT $4, user_id, now() + interval '8 hours', 'desktop' FROM consumed
+       RETURNING expires_at`,
+      [codeHash, challenge, redirectUri, hashToken(token)],
+    );
+    if (!created) throw unauthorized();
+    return { ...created, token };
+  });
+}
+
+async function revokeDesktopSession(token) {
+  await database.query({
+    text: "UPDATE sessions SET expires_at = now(), updated_at = now() WHERE token = $1 AND client = 'desktop' AND expires_at > now()",
+    values: [hashToken(token)],
+  });
+}
+
 const session = {
+  issueDesktopCode,
+  exchangeDesktopCode,
+  revokeDesktopSession,
   create,
   findOneValidByToken,
   findIdByToken,

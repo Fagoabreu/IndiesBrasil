@@ -1,0 +1,228 @@
+use std::time::Duration;
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use reqwest::{Client, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::Mutex,
+    time::timeout,
+};
+
+const API_PATH: &str = "/api/v1/desktop/session";
+const NETWORK_ERROR: &str = "Não foi possível conectar à conta. Tente novamente.";
+const CALLBACK_LIMIT: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+pub struct DesktopSession(Mutex<Option<String>>);
+
+#[derive(Deserialize, Serialize)]
+pub struct Account {
+    id: String,
+    username: String,
+}
+
+#[derive(Deserialize)]
+struct SessionResponse {
+    access_token: String,
+}
+
+pub fn origin() -> &'static str {
+    if cfg!(debug_assertions) && std::env::var("JOGOS_SOCIAL_DESKTOP_LOCAL").as_deref() == Ok("1") {
+        return "http://127.0.0.1:3000";
+    }
+    "https://jogos.social.br"
+}
+
+fn random_token() -> Result<String, String> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|_| "Não foi possível iniciar a autorização.")?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn callback_code(request: &str, expected_state: &str, host: &str) -> Option<String> {
+    let mut headers = request.split("\r\n");
+    let mut line = headers.next()?.split_ascii_whitespace();
+    if line.next()? != "GET" {
+        return None;
+    }
+    let target = line.next()?;
+    if !target.starts_with("/callback?") || !matches!(line.next(), Some("HTTP/1.1" | "HTTP/1.0")) || line.next().is_some() {
+        return None;
+    }
+    let mut hosts = headers
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("host"));
+    if hosts.next()?.1.trim() != host || hosts.next().is_some() {
+        return None;
+    }
+
+    let url = Url::parse(&format!("http://{host}{target}")).ok()?;
+    let mut code = None;
+    let mut state = None;
+    for (name, value) in url.query_pairs() {
+        match name.as_ref() {
+            "state" if state.is_none() => state = Some(value),
+            "code" if code.is_none() => code = Some(value),
+            _ => return None,
+        }
+    }
+    if state.as_deref() != Some(expected_state) {
+        return None;
+    }
+    let code = code?;
+    if code.len() == 43 && code.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)) {
+        return Some(code.into_owned());
+    }
+    None
+}
+
+async fn read_callback(socket: &mut TcpStream, state: &str, host: &str) -> Option<String> {
+    let mut request = [0; 4096];
+    let mut offset = 0;
+    while offset < request.len() {
+        let received = socket.read(&mut request[offset..]).await.ok()?;
+        if received == 0 {
+            break;
+        }
+        offset += received;
+        if request[..offset].windows(4).any(|part| part == b"\r\n\r\n") {
+            return callback_code(std::str::from_utf8(&request[..offset]).ok()?, state, host);
+        }
+    }
+    None
+}
+
+async fn receive_code(listener: TcpListener, state: &str, host: &str) -> Result<String, String> {
+    timeout(CALLBACK_LIMIT, async {
+        loop {
+            let (mut socket, _) = listener.accept().await.map_err(|_| "Não foi possível receber a autorização.")?;
+            let code = timeout(Duration::from_secs(2), read_callback(&mut socket, state, host))
+                .await
+                .ok()
+                .flatten();
+            let (status, message) = if code.is_some() {
+                ("200 OK", "Autorização recebida. Volte ao Jogos Social Desktop.")
+            } else {
+                ("400 Bad Request", "Solicitação de autorização inválida.")
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{message}",
+                message.len()
+            );
+            let _ = timeout(Duration::from_secs(2), socket.write_all(reply.as_bytes())).await;
+            if let Some(code) = code {
+                return Ok(code);
+            }
+        }
+    })
+    .await
+    .map_err(|_| "O tempo para autorizar no navegador terminou. Tente novamente.".to_string())?
+}
+
+async fn fetch_account(client: &Client, token: &str) -> Result<Option<Account>, String> {
+    let res = client.get(format!("{}{API_PATH}", origin())).bearer_auth(token)
+        .send().await.map_err(|_| NETWORK_ERROR)?;
+    if matches!(res.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+        return Ok(None);
+    }
+    let account = res.error_for_status().map_err(|_| NETWORK_ERROR)?
+        .json().await.map_err(|_| NETWORK_ERROR)?;
+    Ok(Some(account))
+}
+
+#[tauri::command]
+pub async fn desktop_login(
+    app: AppHandle,
+    client: State<'_, Client>,
+    session: State<'_, DesktopSession>,
+) -> Result<Account, String> {
+    let mut credentials = session.0.try_lock().map_err(|_| "Já há uma operação de conta em andamento.")?;
+    if credentials.is_some() {
+        return Err("Saia da conta atual antes de iniciar outro login.".into());
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await
+        .map_err(|_| "Não foi possível receber o retorno do navegador.")?;
+    let host = listener.local_addr().map_err(|_| NETWORK_ERROR)?.to_string();
+    let redirect_uri = format!("http://{host}/callback");
+    let verifier = random_token()?;
+    let state = random_token()?;
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let mut authorize = Url::parse(&format!("{}/desktop/autorizar", origin())).map_err(|_| NETWORK_ERROR)?;
+    authorize.query_pairs_mut()
+        .append_pair("code_challenge", &challenge)
+        .append_pair("redirect_uri", &redirect_uri)
+        .append_pair("state", &state);
+    app.opener().open_url(authorize.to_string(), None::<&str>)
+        .map_err(|_| "Não foi possível abrir o navegador.")?;
+
+    let code = receive_code(listener, &state, &host).await?;
+    let res = client.post(format!("{}{API_PATH}", origin()))
+        .json(&serde_json::json!({ "code": code, "code_verifier": verifier, "redirect_uri": redirect_uri }))
+        .send().await.map_err(|_| NETWORK_ERROR)?;
+    let access: SessionResponse = res.error_for_status().map_err(|_| "A autorização do aplicativo expirou ou foi recusada.")?
+        .json().await.map_err(|_| NETWORK_ERROR)?;
+    match fetch_account(&client, &access.access_token).await {
+        Ok(Some(account)) => {
+            *credentials = Some(access.access_token);
+            Ok(account)
+        }
+        result => {
+            let _ = revoke(&client, &access.access_token).await;
+            Err(result.err().unwrap_or_else(|| "Esta conta não pode entrar no aplicativo.".into()))
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn desktop_account(
+    client: State<'_, Client>,
+    session: State<'_, DesktopSession>,
+) -> Result<Option<Account>, String> {
+    let mut credentials = session.0.lock().await;
+    let Some(token) = credentials.as_ref() else { return Ok(None) };
+    let account = fetch_account(&client, token).await?;
+    if account.is_none() {
+        *credentials = None;
+    }
+    Ok(account)
+}
+
+async fn revoke(client: &Client, token: &str) -> Result<(), String> {
+    client.delete(format!("{}{API_PATH}", origin())).bearer_auth(token)
+        .send().await.map_err(|_| NETWORK_ERROR)?
+        .error_for_status().map_err(|_| NETWORK_ERROR)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn desktop_logout(client: State<'_, Client>, session: State<'_, DesktopSession>) -> Result<(), String> {
+    let mut credentials = session.0.lock().await;
+    if let Some(token) = credentials.as_ref() {
+        revoke(&client, token).await?;
+        *credentials = None;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::callback_code;
+
+    #[test]
+    fn accepts_only_the_expected_callback() {
+        let host = "127.0.0.1:51234";
+        let code = "A".repeat(43);
+        let valid = format!("GET /callback?state=expected&code={code} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        assert_eq!(callback_code(&valid, "expected", host), Some(code));
+        assert!(callback_code(&valid, "unexpected", host).is_none());
+        assert!(callback_code(&valid, "expected", "127.0.0.1:51235").is_none());
+        assert!(callback_code(&valid.replace("/callback?", "/?"), "expected", host).is_none());
+        assert!(callback_code(&valid.replace("state=expected", "state=wrong&state=expected"), "expected", host).is_none());
+    }
+}
