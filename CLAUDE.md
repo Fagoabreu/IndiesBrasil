@@ -117,9 +117,10 @@ Regras:
   - porta 3000 ocupada por um processo anterior (encerrar antes de subir);
   - Docker parado (`docker compose -f infra/compose.yaml ps`);
   - core do ffmpeg ausente (`npm run ffmpeg:sync`);
+  - `next dev` imprime `Ready in ...` mas nao responde HTTP (request estoura o timeout, `waitForAllServices` fica tentando para sempre). Era o cache persistente do Turbopack: `.next/dev/cache/turbopack` chegou a **11,9 GB em 14.615 arquivos** aqui, e cada arranque gastava ~30 s em "filesystem cache database compaction" antes de parar de servir. O cache esta **desligado** em `apps/web/next.config.js` (`experimental.turbopackFileSystemCacheForDev: false`); se sobrou `.next/dev` de antes, apagar a pasta (e so cache de dev, o build de producao fica em `.next/{server,static,standalone}`);
   - `Not run migration X is preceding already run migration Y` — ver a secao de migrations; o reparo e `npm run migrations:repair-order --dry-run` e depois sem `--dry-run`, nunca `up --no-check-order`.
 - `npx next dev` isolado serve para iterar rapido durante o desenvolvimento, **nao** substitui a validacao final: ele pula servicos, migracoes e `ffmpeg:sync`.
-- Testes de integracao (`npm test`) sobem a aplicacao pelo `next dev` do proprio script; use quando a mudanca tocar API, banco ou pagina com `getServerSideProps`.
+- Testes de integracao (`npm test`) sobem a aplicacao pelo `next dev` do proprio script; use quando a mudanca tocar API, banco ou pagina com `getServerSideProps`. Cada arquivo reseta o banco do zero no `beforeAll` (`drop schema` + replay das 105 migrations, ~5 s medidos aqui) e roda com `--runInBand`: a suite inteira leva minutos por desenho, entao para iterar rode so o arquivo em questao (`node ../../node_modules/jest/bin/jest.js --runInBand tests/integration/<arquivo>`).
 
 ## Git (revisao obrigatoria)
 

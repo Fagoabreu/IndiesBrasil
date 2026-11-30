@@ -3,6 +3,27 @@ const path = require("node:path");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
+  experimental: {
+    /**
+     * Cache persistente do Turbopack em `dev` desligado (o padrão do Next 16 é
+     * ligado). Ele guarda o grafo compilado em `.next/dev/cache/turbopack/*.sst`
+     * e, neste repositório — monorepo grande, `apps/webconference` vendorizado,
+     * `@primer/react` e `lit` transpilados — a pasta chegou a **11,9 GB em
+     * 14.615 arquivos**, com SSTables de 255 MB cada. O efeito não era ganho de
+     * velocidade: cada `next dev` gastava ~30 s em "filesystem cache database
+     * compaction" e depois parava de responder (`/api/v1/status` estourava o
+     * timeout), o que derrubava junto toda a suíte de testes, que depende do
+     * servidor de pé (`orchestrator.waitForAllServices`).
+     *
+     * A causa da degradação é o encerramento à força: `npm test` roda
+     * `next dev` sob o `concurrently -k`, que mata o processo no fim da suíte,
+     * então o cache é escrito pela metade a cada execução e cresce sem ser
+     * reclamado. Sem ele, `next dev` sobe em ~1 s e responde à primeira
+     * requisição em ~9 s (medido nesta máquina); com ele, minutos — e às vezes
+     * nunca.
+     */
+    turbopackFileSystemCacheForDev: false,
+  },
   outputFileTracingRoot: path.resolve(__dirname, "../.."),
   poweredByHeader: false,
   outputFileTracingExcludes: {
