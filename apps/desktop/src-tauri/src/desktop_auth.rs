@@ -15,6 +15,8 @@ use tokio::{
 };
 
 const API_PATH: &str = "/api/v1/desktop/session";
+const PRODUCTION_ORIGIN: &str = "https://jogos.social.br";
+const LOCAL_ORIGIN: &str = "http://127.0.0.1:3000";
 const NETWORK_ERROR: &str = "Não foi possível conectar à conta. Tente novamente.";
 const CALLBACK_LIMIT: Duration = Duration::from_secs(300);
 
@@ -56,11 +58,33 @@ struct SessionResponse {
     access_token: String,
 }
 
+/// Endereço da aplicação web que o aplicativo usa para login e catálogo.
+///
+/// O binário de release fica **preso** à produção: `JOGOS_SOCIAL_DESKTOP_LOCAL=1`
+/// só tem efeito em build de desenvolvimento (`cfg!(debug_assertions)`). Essa
+/// amarração é intencional — uma variável de ambiente pode ser definida por
+/// atalho, script de instalação ou processo pai, e sem ela qualquer coisa no
+/// sistema poderia desviar o token de acesso e o catálogo para outro servidor.
+///
+/// A consequência prática é que o login NÃO se testa com o binário de
+/// `npm run desktop:build`: ele abre `https://jogos.social.br/desktop/autorizar`
+/// e, se essa rota ainda não estiver publicada, o navegador mostra 404. O teste
+/// manual de autorização é em `npm run desktop:dev:local`, que liga a variável
+/// só no processo do Tauri (`scripts/desktop-dev-local.js`).
 pub fn origin() -> &'static str {
-    if cfg!(debug_assertions) && std::env::var("JOGOS_SOCIAL_DESKTOP_LOCAL").as_deref() == Ok("1") {
-        return "http://127.0.0.1:3000";
+    resolve_origin(
+        cfg!(debug_assertions),
+        std::env::var("JOGOS_SOCIAL_DESKTOP_LOCAL").as_deref() == Ok("1"),
+    )
+}
+
+/// Separa a decisão de ambiente do `std::env` para que ela possa ser testada.
+fn resolve_origin(debug: bool, local: bool) -> &'static str {
+    if debug && local {
+        LOCAL_ORIGIN
+    } else {
+        PRODUCTION_ORIGIN
     }
-    "https://jogos.social.br"
 }
 
 fn random_token() -> Result<String, String> {
@@ -248,7 +272,16 @@ pub async fn desktop_logout(client: State<'_, Client>, session: State<'_, Deskto
 
 #[cfg(test)]
 mod tests {
-    use super::callback_code;
+    use super::{callback_code, resolve_origin, LOCAL_ORIGIN, PRODUCTION_ORIGIN};
+
+    #[test]
+    fn only_a_debug_build_can_point_at_the_local_app() {
+        assert_eq!(resolve_origin(true, true), LOCAL_ORIGIN);
+        assert_eq!(resolve_origin(true, false), PRODUCTION_ORIGIN);
+        // O ponto do teste: em release a variável de ambiente não muda nada.
+        assert_eq!(resolve_origin(false, true), PRODUCTION_ORIGIN);
+        assert_eq!(resolve_origin(false, false), PRODUCTION_ORIGIN);
+    }
 
     #[test]
     fn accepts_only_the_expected_callback() {

@@ -112,7 +112,7 @@ git --version    # Deve retornar 2.x.x ou superior
 ## Aplicações no repositório
 
 - **Web e API** — Next.js em `apps/web`. Use os comandos da raiz para subir a infraestrutura e a aplicação. Os arquivos de ambiente continuam na raiz.
-- **Desktop** — workspace React e Tauri em [apps/desktop](apps/desktop/README.md). Use `npm run desktop:dev` para abrir o aplicativo.
+- **Desktop** — workspace React e Tauri em [apps/desktop](apps/desktop/README.md). Use `npm run desktop:dev` para abrir o aplicativo e `npm run desktop:dev:local` para testar login e catálogo contra a web local (o release gerado por `npm run desktop:build` fala sempre com `https://jogos.social.br`).
 - **Videoconferência** — build e serviço do [Galene](apps/webconference/README.md) em `apps/webconference/`.
 
 ## Rodando localmente

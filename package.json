@@ -23,6 +23,7 @@
     "prepare": "husky",
     "commit": "cz",
     "desktop:dev": "npm run tauri -w @jogos-social/desktop -- dev",
+    "desktop:dev:local": "node scripts/desktop-dev-local.js",
     "desktop:build": "npm run tauri -w @jogos-social/desktop -- build"
   },
   "repository": {
