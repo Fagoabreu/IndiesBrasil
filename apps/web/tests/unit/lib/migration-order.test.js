@@ -1,9 +1,10 @@
-const { planRepair } = require("../../../../../scripts/repair-migration-order");
+import { migrationFileNames, planRepair } from "lib/migration-order";
 
 /**
- * `planRepair` é o cérebro do `scripts/repair-migration-order.js`: decide
- * **quais** linhas de `pgmigrations` precisam de `run_on` novo e qual valor cada
- * uma recebe.
+ * `planRepair` é o cérebro do reparo de ordem de `pgmigrations` — usado pelo
+ * `scripts/repair-migration-order.js` (manual) e por `models/migrator.js`
+ * (automático, depois de aplicar migrations). Ele decide **quais** linhas
+ * precisam de `run_on` novo e qual valor cada uma recebe.
  *
  * O caso real está fixado aqui porque a operação é difícil de refazer à mão: o
  * banco tinha 97 migrations completas, mas 4 delas gravadas depois das
@@ -127,5 +128,18 @@ describe("planRepair — ordem das migrations", () => {
 
     expect(plan.ok).toBe(false);
     expect(plan.extra).toEqual(["999_apagada"]);
+  });
+});
+
+describe("migrationFileNames", () => {
+  test("Lista os arquivos reais sem a extensão, na ordem do carimbo", () => {
+    const names = migrationFileNames();
+
+    expect(names.length).toBeGreaterThan(100);
+    expect(names.some((name) => name.endsWith(".js"))).toBe(false);
+
+    for (let index = 1; index < names.length; index += 1) {
+      expect(Number(names[index].split("_")[0])).toBeGreaterThanOrEqual(Number(names[index - 1].split("_")[0]));
+    }
   });
 });

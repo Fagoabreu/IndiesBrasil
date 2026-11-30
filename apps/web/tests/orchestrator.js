@@ -44,7 +44,12 @@ async function waitForAllServices() {
   }
 }
 async function clearDatabase() {
-  await database.query("drop schema public cascade; create schema public;");
+  // O `drop` vai **atrás da trava de migration**: se uma execução anterior
+  // (teste que estourou o timeout, `POST /api/v1/migrations` concorrente) ainda
+  // está aplicando migrations, derrubar o schema no meio do caminho mata a
+  // transação dela pela metade e deixa `pgmigrations` intercalada — estado que
+  // o `checkOrder` recusa para sempre.
+  await migrator.withMigrationLock(() => database.query("drop schema public cascade; create schema public;"));
   rateLimit.reset();
 }
 
