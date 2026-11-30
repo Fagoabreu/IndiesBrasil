@@ -572,6 +572,71 @@ function FerramentaItemRow({ item, tools, username, onSaved, onDeleted }) {
 }
 
 /* ============================================================
+   DISPOSITIVO DO APLICATIVO
+   ============================================================ */
+
+/**
+ * Data curta em pt-BR. Só roda no cliente (a lista chega por `fetch`, depois da
+ * hidratação), então o fuso do navegador é o certo aqui — não há HTML de
+ * servidor para divergir.
+ */
+function formatDeviceDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function DeviceRow({ device, onRevoked }) {
+  const [revoking, setRevoking] = useState(false);
+
+  async function handleRevoke() {
+    const question = `Encerrar a sessão de "${device.name}"? O aplicativo nesse computador precisará entrar de novo.`;
+    if (!confirm(question)) return;
+    setRevoking(true);
+    try {
+      await fetchJSON(`/api/v1/desktop/devices/${device.id}`, { method: "DELETE" });
+      onRevoked();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  // Três estados, não dois: revogado é diferente de "a sessão acabou sozinha", e
+  // a diferença é justamente o que a pessoa veio procurar quando desconfia de um
+  // acesso. O caso do meio cobre logout no aplicativo e sessão de 8 horas que
+  // venceu — para quem lê a lista, os dois são "não está conectado".
+  const status = device.revoked_at
+    ? `Encerrado em ${formatDeviceDate(device.revoked_at)}`
+    : device.active
+      ? `Conectado — a sessão expira em ${formatDeviceDate(device.expires_at)}`
+      : "Desconectado";
+
+  return (
+    <div className={styles.itemRow}>
+      <div className={styles.itemHeader}>
+        <div className={styles.itemMeta}>
+          <div className={styles.itemTitle}>{device.name}</div>
+          <div className={styles.itemSubtitle}>
+            {device.platform} · visto por último em {formatDeviceDate(device.last_seen_at)}
+          </div>
+          <div className={styles.itemSubtitle}>{status}</div>
+        </div>
+        <div className={styles.itemActions}>
+          {!device.revoked_at && (
+            <button type="button" className={styles.btnDanger} onClick={handleRevoke} disabled={revoking}>
+              {revoking ? "..." : "Encerrar"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
    MAIN PAGE
    ============================================================ */
 export default function ProfileConfiguracoesPage() {
@@ -642,6 +707,12 @@ export default function ProfileConfiguracoesPage() {
   });
   const [addingFerramenta, setAddingFerramenta] = useState(false);
 
+  // ---- Dispositivos do aplicativo ----
+  const [devices, setDevices] = useState([]);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [deviceMsg, setDeviceMsg] = useState({ type: null, text: "" });
+  const [revokingAll, setRevokingAll] = useState(false);
+
   /* ---------- load profile ---------- */
   const reloadProfile = useCallback(async () => {
     if (!username) return;
@@ -695,6 +766,24 @@ export default function ProfileConfiguracoesPage() {
     }
     loadCatalogs();
   }, []);
+
+  /* ---------- load app devices ---------- */
+  const loadDevices = useCallback(async () => {
+    setDevicesLoading(true);
+    try {
+      const list = await fetchJSON("/api/v1/desktop/devices");
+      setDevices(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setDeviceMsg({ type: "err", text: err.message });
+    } finally {
+      setDevicesLoading(false);
+    }
+  }, []);
+
+  // Só busca quando a aba abre: a lista muda com login em outra máquina, não a
+  // cada tecla, e a página não precisa carregar isso para editar o perfil.
+  // Disparado no clique (e não em `useEffect`) porque o carregamento começa com
+  // `setState` — dentro de um efeito isso encadeia renders.
 
   /* ---------- wait for auth ---------- */
   if (loadingUser || loading) {
@@ -874,6 +963,29 @@ export default function ProfileConfiguracoesPage() {
     }
   }
 
+  /* -- encerrar todos os dispositivos do aplicativo -- */
+  async function handleRevokeAllDevices() {
+    const ativos = devices.filter((device) => !device.revoked_at).length;
+    if (ativos === 0) return;
+    if (!confirm(`Encerrar a sessão de ${ativos} ${ativos === 1 ? "dispositivo" : "dispositivos"}? Todos precisarão entrar de novo.`)) {
+      return;
+    }
+    setRevokingAll(true);
+    setDeviceMsg({ type: null, text: "" });
+    try {
+      const { revoked } = await fetchJSON("/api/v1/desktop/devices", { method: "DELETE" });
+      setDeviceMsg({
+        type: "ok",
+        text: revoked === 1 ? "1 dispositivo encerrado." : `${revoked} dispositivos encerrados.`,
+      });
+      await loadDevices();
+    } catch (err) {
+      setDeviceMsg({ type: "err", text: err.message });
+    } finally {
+      setRevokingAll(false);
+    }
+  }
+
   /* ---------- tabs definition ---------- */
   const TABS = [
     { id: "perfil", label: "Perfil" },
@@ -881,6 +993,7 @@ export default function ProfileConfiguracoesPage() {
     { id: "formacao", label: "Formação" },
     { id: "contatos", label: "Contatos" },
     { id: "habilidades", label: "Habilidades" },
+    { id: "dispositivos", label: "Dispositivos" },
   ];
 
   /* ---------- render ---------- */
@@ -905,7 +1018,13 @@ export default function ProfileConfiguracoesPage() {
               key={t.id}
               type="button"
               className={`${styles.tab} ${activeTab === t.id ? styles.tabActive : ""}`}
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => {
+                setActiveTab(t.id);
+                // A lista de dispositivos só é buscada quando a aba abre — o
+                // clique é o momento certo, e não um efeito que refaz o pedido a
+                // cada render.
+                if (t.id === "dispositivos") loadDevices();
+              }}
             >
               {t.label}
             </button>
@@ -1404,6 +1523,39 @@ export default function ProfileConfiguracoesPage() {
               )}
             </section>
           </>
+        )}
+
+        {/* ============================================================
+            TAB: DISPOSITIVOS DO APLICATIVO
+            ============================================================ */}
+        {activeTab === "dispositivos" && (
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}>Dispositivos conectados</h2>
+
+            <p className={styles.hint}>
+              Computadores onde o aplicativo Jogos Social está conectado a esta conta. Encerrar um dispositivo derruba a sessão nele na hora — é o que
+              fazer quando você entrou em uma máquina que não é sua.
+            </p>
+
+            <StatusMsg msg={deviceMsg} />
+
+            {devicesLoading ? (
+              <p className={styles.empty}>Carregando dispositivos...</p>
+            ) : (
+              <div className={styles.itemList}>
+                {devices.length === 0 && <p className={styles.empty}>Nenhum dispositivo conectado.</p>}
+                {devices.map((device) => (
+                  <DeviceRow key={device.id} device={device} onRevoked={loadDevices} />
+                ))}
+              </div>
+            )}
+
+            {devices.some((device) => !device.revoked_at) && (
+              <button type="button" className={styles.btnDanger} onClick={handleRevokeAllDevices} disabled={revokingAll}>
+                {revokingAll ? "Encerrando..." : "Encerrar todos os dispositivos"}
+              </button>
+            )}
+          </section>
         )}
       </div>
     </>

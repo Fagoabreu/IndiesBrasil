@@ -24,6 +24,19 @@ export async function authorizeDesktop({ email, redirect_uri } = {}) {
   const { user, sessionToken: browserSessionToken } = await createPrivilegedUser([], {
     email: email ?? `desktop.${crypto.randomUUID()}@gmail.com`,
   });
+  const { request, code, verifier } = await requestDesktopCode(browserSessionToken, { redirect_uri });
+  return { user, browserSessionToken, request, code, verifier };
+}
+
+/**
+ * Gera um `code` novo para uma sessão de navegador **já existente**.
+ *
+ * Existe separado de `authorizeDesktop` por causa do caso que mais importa na
+ * tela de dispositivos: entrar duas vezes na mesma conta e na mesma máquina. Ali
+ * o usuário é o mesmo e o que muda é o que o aplicativo enviou, então criar um
+ * usuário novo (como `authorizeDesktop` faz) testaria outra coisa.
+ */
+export async function requestDesktopCode(browserSessionToken, { redirect_uri } = {}) {
   const verifier = crypto.randomBytes(32).toString("base64url");
   const request = {
     redirect_uri: redirect_uri ?? "http://127.0.0.1:50123/callback",
@@ -43,7 +56,7 @@ export async function authorizeDesktop({ email, redirect_uri } = {}) {
   });
 
   const code = new URL(response.headers.get("location")).searchParams.get("code");
-  return { user, browserSessionToken, request, code, verifier };
+  return { request, code, verifier };
 }
 
 export function exchange(body) {
@@ -81,4 +94,45 @@ export function readSession(token) {
 
 export function revokeSession(token) {
   return fetch(DESKTOP_SESSION_URL, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+}
+
+/**
+ * Login no aplicativo reaproveitando a sessão web já existente.
+ *
+ * É o caminho de "a pessoa fecha o aplicativo e entra de novo no mesmo
+ * computador": mesmo usuário, mesmo dispositivo, credencial nova.
+ */
+export async function loginDesktopAs(browserSessionToken, { device } = {}) {
+  const { request, code, verifier } = await requestDesktopCode(browserSessionToken);
+  const response = await exchange({
+    code,
+    code_verifier: verifier,
+    redirect_uri: request.redirect_uri,
+    ...(device ? { device } : {}),
+  });
+  const body = await response.json();
+  return { response, ...body };
+}
+
+export const DESKTOP_DEVICES_URL = `${webserver.origin}/api/v1/desktop/devices`;
+
+/** Lista os dispositivos como a tela de configurações faz: com o cookie da web. */
+export function listDevices(browserSessionToken) {
+  return fetch(DESKTOP_DEVICES_URL, { headers: browserSessionToken ? { cookie: `session_id=${browserSessionToken}` } : {} });
+}
+
+/** Encerra **um** dispositivo pelo id, a partir do navegador. */
+export function revokeDevice(browserSessionToken, deviceId) {
+  return fetch(`${DESKTOP_DEVICES_URL}/${deviceId}`, {
+    method: "DELETE",
+    headers: browserSessionToken ? { cookie: `session_id=${browserSessionToken}` } : {},
+  });
+}
+
+/** Encerra todos os dispositivos da conta — "sair de todos os outros". */
+export function revokeAllDevices(browserSessionToken) {
+  return fetch(DESKTOP_DEVICES_URL, {
+    method: "DELETE",
+    headers: browserSessionToken ? { cookie: `session_id=${browserSessionToken}` } : {},
+  });
 }

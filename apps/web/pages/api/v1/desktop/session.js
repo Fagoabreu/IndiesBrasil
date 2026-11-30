@@ -90,8 +90,18 @@ async function authenticate(req, res, next) {
   return next();
 }
 
-function read(req, res) {
+/**
+ * `GET /api/v1/desktop/session` — "quem está logado neste aplicativo".
+ *
+ * A leitura também é o batimento do dispositivo: é o único sinal de que a janela
+ * está aberta, e é dele que sai o "visto por último" da tela de dispositivos. A
+ * escrita é limitada no model (a cada cinco minutos, no máximo), então a
+ * confirmação que o aplicativo faz a cada minuto não vira um `UPDATE` por
+ * minuto.
+ */
+async function read(req, res) {
   const { id, username } = req.context.user;
+  await session.touchDesktopDevice(getToken(req));
   return res.status(200).json({ id, username });
 }
 

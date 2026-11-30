@@ -321,6 +321,14 @@
   gap: 8px;
 }
 
+/* ---- hint (texto explicativo de uma seção) ---- */
+.hint {
+  font-size: 0.85rem;
+  color: var(--fgColor-muted);
+  line-height: 1.5;
+  margin: 0 0 16px 0;
+}
+
 /* ---- empty state ---- */
 .empty {
   font-size: 0.875rem;

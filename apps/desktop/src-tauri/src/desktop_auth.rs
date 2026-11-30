@@ -30,12 +30,45 @@ const CALLBACK_LIMIT: Duration = Duration::from_secs(300);
 const KEYRING_SERVICE: &str = "br.social.jogos.desktop";
 const KEYRING_ENTRY: &str = "session";
 
-/// Nome que aparece no registro do dispositivo, do lado do servidor.
+/// Rótulo de reserva, quando o sistema não diz como a máquina se chama.
 ///
 /// O servidor recusa nome acima de 60 caracteres e plataforma acima de 40, e
 /// recusar significa **não entrar** — por isso o teste `device_label_fits...`
-/// abaixo existe: se estas constantes crescerem, o login quebra com 400.
+/// abaixo existe: se isto crescer, o login quebra com 400.
 const DEVICE_NAME: &str = "Jogos Social Desktop";
+
+/// Limite do servidor para `device.name` (ver `parseDevice` em
+/// `apps/web/pages/api/v1/desktop/session.js`).
+const DEVICE_NAME_MAX_LEN: usize = 60;
+
+/// Nome do dispositivo que vai para `desktop_devices`.
+///
+/// O nome da máquina entra porque a lista de dispositivos existe para responder
+/// "onde esta conta está logada": duas máquinas do mesmo usuário com o mesmo
+/// rótulo fixo seriam indistinguíveis, e o login novo de uma delas revogaria a
+/// sessão da outra (o servidor reaproveita o dispositivo pelo nome).
+///
+/// `COMPUTERNAME` no Windows, `HOSTNAME` no Linux e no macOS — variáveis de
+/// ambiente em vez de uma dependência nova só para perguntar o nome do
+/// computador. O corte é por **caracteres**, não bytes: nome com acento existe, e
+/// cortar no meio de um `ç` produziria texto inválido.
+fn device_name() -> String {
+    let hostname = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+
+    match hostname {
+        Some(name) => clamp_device_name(&name),
+        None => DEVICE_NAME.to_string(),
+    }
+}
+
+/// Corta o nome no limite do servidor, contando caracteres.
+fn clamp_device_name(name: &str) -> String {
+    name.trim().chars().take(DEVICE_NAME_MAX_LEN).collect()
+}
 
 /// O que o aplicativo precisa para continuar logado entre execuções.
 ///
@@ -147,7 +180,10 @@ fn callback_code(request: &str, expected_state: &str, host: &str) -> Option<Stri
         return None;
     }
     let target = line.next()?;
-    if !target.starts_with("/callback?") || !matches!(line.next(), Some("HTTP/1.1" | "HTTP/1.0")) || line.next().is_some() {
+    if !target.starts_with("/callback?")
+        || !matches!(line.next(), Some("HTTP/1.1" | "HTTP/1.0"))
+        || line.next().is_some()
+    {
         return None;
     }
     let mut hosts = headers
@@ -172,7 +208,11 @@ fn callback_code(request: &str, expected_state: &str, host: &str) -> Option<Stri
         return None;
     }
     let code = code?;
-    if code.len() == 43 && code.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)) {
+    if code.len() == 43
+        && code
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    {
         return Some(code.into_owned());
     }
     None
@@ -222,14 +262,22 @@ async fn receive_code(listener: TcpListener, state: &str, host: &str) -> Result<
 }
 
 async fn fetch_account(client: &Client, token: &str) -> Result<AccountState, String> {
-    let res = client.get(format!("{}{API_PATH}", origin())).bearer_auth(token)
-        .send().await.map_err(|_| NETWORK_ERROR)?;
+    let res = client
+        .get(format!("{}{API_PATH}", origin()))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
     match res.status() {
         StatusCode::UNAUTHORIZED => Ok(AccountState::Expired),
         StatusCode::FORBIDDEN => Ok(AccountState::Forbidden),
         _ => {
-            let account = res.error_for_status().map_err(|_| NETWORK_ERROR)?
-                .json().await.map_err(|_| NETWORK_ERROR)?;
+            let account = res
+                .error_for_status()
+                .map_err(|_| NETWORK_ERROR)?
+                .json()
+                .await
+                .map_err(|_| NETWORK_ERROR)?;
             Ok(AccountState::Active(account))
         }
     }
@@ -242,20 +290,31 @@ async fn fetch_account(client: &Client, token: &str) -> Result<AccountState, Str
 /// rede e não deve virar mensagem de falha — o aplicativo só precisa pedir login
 /// de novo.
 async fn renew(client: &Client, refresh_token: &str) -> Result<Option<Credentials>, String> {
-    let res = client.post(format!("{}{REFRESH_PATH}", origin()))
+    let res = client
+        .post(format!("{}{REFRESH_PATH}", origin()))
         .json(&serde_json::json!({ "refresh_token": refresh_token }))
-        .send().await.map_err(|_| NETWORK_ERROR)?;
+        .send()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
     if res.status() == StatusCode::UNAUTHORIZED {
         return Ok(None);
     }
-    let body: RefreshResponse = res.error_for_status().map_err(|_| NETWORK_ERROR)?
-        .json().await.map_err(|_| NETWORK_ERROR)?;
-    Ok(Some(Credentials { access_token: body.access_token, refresh_token: body.refresh_token }))
+    let body: RefreshResponse = res
+        .error_for_status()
+        .map_err(|_| NETWORK_ERROR)?
+        .json()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
+    Ok(Some(Credentials {
+        access_token: body.access_token,
+        refresh_token: body.refresh_token,
+    }))
 }
 
 /// Entrada do cofre do sistema operacional.
 fn keyring_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ENTRY).map_err(|_| "Cofre do sistema indisponível.".to_string())
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ENTRY)
+        .map_err(|_| "Cofre do sistema indisponível.".to_string())
 }
 
 /// Lê o par guardado no sistema, se houver.
@@ -264,7 +323,11 @@ fn keyring_entry() -> Result<keyring::Entry, String> {
 /// ou secret-service), política corporativa, entrada corrompida. O aplicativo
 /// funciona sem lembrar a sessão — é melhor do que não abrir.
 fn read_keychain() -> Option<Credentials> {
-    keyring_entry().ok()?.get_password().ok().and_then(|payload| serde_json::from_str(&payload).ok())
+    keyring_entry()
+        .ok()?
+        .get_password()
+        .ok()
+        .and_then(|payload| serde_json::from_str(&payload).ok())
 }
 
 /// Grava (ou apaga) o par no cofre. Melhor esforço, de propósito.
@@ -291,7 +354,10 @@ fn write_keychain(credentials: Option<&Credentials>) {
 /// Lê o cofre fora do runtime async: o Credential Manager é bloqueante e
 /// seguraria uma thread do runtime durante uma chamada do sistema.
 async fn read_keychain_async() -> Option<Credentials> {
-    tauri::async_runtime::spawn_blocking(read_keychain).await.ok().flatten()
+    tauri::async_runtime::spawn_blocking(read_keychain)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Persiste em segundo plano.
@@ -325,9 +391,16 @@ async fn load_credentials(session: &DesktopSession) -> Option<Credentials> {
 /// A comparação existe porque a rede demora: se a pessoa saiu e entrou de novo
 /// durante a renovação, gravar o par renovado da sessão antiga por cima da nova
 /// deixaria o aplicativo com credenciais que o servidor já revogou.
-async fn replace_credentials(session: &DesktopSession, expected: &Credentials, renewed: Credentials) {
+async fn replace_credentials(
+    session: &DesktopSession,
+    expected: &Credentials,
+    renewed: Credentials,
+) {
     let mut slot = session.credentials.lock().await;
-    if slot.as_ref().is_some_and(|current| current.access_token == expected.access_token) {
+    if slot
+        .as_ref()
+        .is_some_and(|current| current.access_token == expected.access_token)
+    {
         *slot = Some(renewed.clone());
         persist(Some(renewed));
     }
@@ -336,7 +409,10 @@ async fn replace_credentials(session: &DesktopSession, expected: &Credentials, r
 /// Esquece a sessão local, em memória e no cofre.
 async fn forget_credentials(session: &DesktopSession, expected: &Credentials) {
     let mut slot = session.credentials.lock().await;
-    if slot.as_ref().is_some_and(|current| current.access_token == expected.access_token) {
+    if slot
+        .as_ref()
+        .is_some_and(|current| current.access_token == expected.access_token)
+    {
         *slot = None;
         persist(None);
     }
@@ -349,8 +425,13 @@ async fn forget_credentials(session: &DesktopSession, expected: &Credentials) {
 /// que a pessoa perceba. Só quando o servidor recusa a renovação (8 horas
 /// cumpridas, logout em outro lugar, troca de senha) é que a sessão local é
 /// descartada e a tela volta a pedir login.
-async fn confirm_account(client: &Client, session: &DesktopSession) -> Result<Option<Account>, String> {
-    let Some(current) = load_credentials(session).await else { return Ok(None) };
+async fn confirm_account(
+    client: &Client,
+    session: &DesktopSession,
+) -> Result<Option<Account>, String> {
+    let Some(current) = load_credentials(session).await else {
+        return Ok(None);
+    };
 
     match fetch_account(client, &current.access_token).await? {
         AccountState::Active(account) => Ok(Some(account)),
@@ -428,23 +509,31 @@ pub async fn desktop_login(
             Err(error) => return Err(error),
         }
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
         .map_err(|_| "Não foi possível receber o retorno do navegador.")?;
-    let host = listener.local_addr().map_err(|_| NETWORK_ERROR)?.to_string();
+    let host = listener
+        .local_addr()
+        .map_err(|_| NETWORK_ERROR)?
+        .to_string();
     let redirect_uri = format!("http://{host}/callback");
     let verifier = random_token()?;
     let state = random_token()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    let mut authorize = Url::parse(&format!("{}/desktop/autorizar", origin())).map_err(|_| NETWORK_ERROR)?;
-    authorize.query_pairs_mut()
+    let mut authorize =
+        Url::parse(&format!("{}/desktop/autorizar", origin())).map_err(|_| NETWORK_ERROR)?;
+    authorize
+        .query_pairs_mut()
         .append_pair("code_challenge", &challenge)
         .append_pair("redirect_uri", &redirect_uri)
         .append_pair("state", &state);
-    app.opener().open_url(authorize.to_string(), None::<&str>)
+    app.opener()
+        .open_url(authorize.to_string(), None::<&str>)
         .map_err(|_| "Não foi possível abrir o navegador.")?;
 
     let code = receive_code(listener, &state, &host).await?;
-    let res = client.post(format!("{}{API_PATH}", origin()))
+    let res = client
+        .post(format!("{}{API_PATH}", origin()))
         .json(&serde_json::json!({
             "code": code,
             "code_verifier": verifier,
@@ -452,11 +541,17 @@ pub async fn desktop_login(
             // O servidor grava isto em `desktop_devices`: é o que responde
             // "onde esta conta está logada?" e o que a revogação por reuso
             // derruba de uma vez.
-            "device": { "name": DEVICE_NAME, "platform": std::env::consts::OS },
+            "device": { "name": device_name(), "platform": std::env::consts::OS },
         }))
-        .send().await.map_err(|_| NETWORK_ERROR)?;
-    let exchanged: SessionResponse = res.error_for_status().map_err(|_| "A autorização do aplicativo expirou ou foi recusada.")?
-        .json().await.map_err(|_| NETWORK_ERROR)?;
+        .send()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
+    let exchanged: SessionResponse = res
+        .error_for_status()
+        .map_err(|_| "A autorização do aplicativo expirou ou foi recusada.")?
+        .json()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
     let credentials = Credentials {
         access_token: exchanged.access_token,
         refresh_token: exchanged.refresh_token,
@@ -494,8 +589,12 @@ pub async fn desktop_account(
 /// de acesso venceu" (dá para renovar e encerrar) de "não consegui falar com o
 /// servidor".
 async fn revoke(client: &Client, token: &str) -> Result<StatusCode, String> {
-    let res = client.delete(format!("{}{API_PATH}", origin())).bearer_auth(token)
-        .send().await.map_err(|_| NETWORK_ERROR)?;
+    let res = client
+        .delete(format!("{}{API_PATH}", origin()))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
     let status = res.status();
     if status == StatusCode::UNAUTHORIZED {
         return Ok(status);
@@ -505,8 +604,13 @@ async fn revoke(client: &Client, token: &str) -> Result<StatusCode, String> {
 }
 
 #[tauri::command]
-pub async fn desktop_logout(client: State<'_, Client>, session: State<'_, DesktopSession>) -> Result<(), String> {
-    let Some(current) = load_credentials(&session).await else { return Ok(()) };
+pub async fn desktop_logout(
+    client: State<'_, Client>,
+    session: State<'_, DesktopSession>,
+) -> Result<(), String> {
+    let Some(current) = load_credentials(&session).await else {
+        return Ok(());
+    };
     logout_on_server(&client, &current).await;
     forget_credentials(&session, &current).await;
     Ok(())
@@ -514,7 +618,10 @@ pub async fn desktop_logout(client: State<'_, Client>, session: State<'_, Deskto
 
 #[cfg(test)]
 mod tests {
-    use super::{callback_code, resolve_origin, Credentials, DEVICE_NAME, LOCAL_ORIGIN, PRODUCTION_ORIGIN};
+    use super::{
+        callback_code, clamp_device_name, device_name, resolve_origin, Credentials, DEVICE_NAME,
+        DEVICE_NAME_MAX_LEN, LOCAL_ORIGIN, PRODUCTION_ORIGIN,
+    };
 
     #[test]
     fn only_a_debug_build_can_point_at_the_local_app() {
@@ -530,8 +637,23 @@ mod tests {
         // O servidor recusa nome com mais de 60 caracteres e plataforma com mais
         // de 40 — e recusar significa não entrar. Se estas constantes crescerem,
         // o login vira 400 sem nenhuma pista na tela.
-        assert!(DEVICE_NAME.len() <= 60);
+        assert!(DEVICE_NAME.chars().count() <= DEVICE_NAME_MAX_LEN);
+        assert!(device_name().chars().count() <= DEVICE_NAME_MAX_LEN);
         assert!(std::env::consts::OS.len() <= 40);
+    }
+
+    #[test]
+    fn a_long_hostname_is_cut_by_character_not_by_byte() {
+        // Nome de máquina com acento existe. Cortar em byte no meio de um `ç`
+        // geraria texto inválido no JSON e o login falharia com 400.
+        let long = "ç".repeat(DEVICE_NAME_MAX_LEN + 20);
+        let clamped = clamp_device_name(&long);
+        assert_eq!(clamped.chars().count(), DEVICE_NAME_MAX_LEN);
+        assert!(clamped.is_char_boundary(clamped.len()));
+        assert_eq!(
+            clamp_device_name("  pc-do-escritorio  "),
+            "pc-do-escritorio"
+        );
     }
 
     #[test]
@@ -539,7 +661,10 @@ mod tests {
         // O cofre guarda o par em JSON. Se o formato mudar de um lado só, a
         // sessão restaurada some sem erro nenhum — o aplicativo só pede login
         // de novo, e ninguém descobre por quê.
-        let credentials = Credentials { access_token: "a".repeat(96), refresh_token: "b".repeat(96) };
+        let credentials = Credentials {
+            access_token: "a".repeat(96),
+            refresh_token: "b".repeat(96),
+        };
         let payload = serde_json::to_string(&credentials).unwrap();
         let restored: Credentials = serde_json::from_str(&payload).unwrap();
         assert_eq!(restored.access_token, credentials.access_token);
@@ -550,11 +675,17 @@ mod tests {
     fn accepts_only_the_expected_callback() {
         let host = "127.0.0.1:51234";
         let code = "A".repeat(43);
-        let valid = format!("GET /callback?state=expected&code={code} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        let valid =
+            format!("GET /callback?state=expected&code={code} HTTP/1.1\r\nHost: {host}\r\n\r\n");
         assert_eq!(callback_code(&valid, "expected", host), Some(code));
         assert!(callback_code(&valid, "unexpected", host).is_none());
         assert!(callback_code(&valid, "expected", "127.0.0.1:51235").is_none());
         assert!(callback_code(&valid.replace("/callback?", "/?"), "expected", host).is_none());
-        assert!(callback_code(&valid.replace("state=expected", "state=wrong&state=expected"), "expected", host).is_none());
+        assert!(callback_code(
+            &valid.replace("state=expected", "state=wrong&state=expected"),
+            "expected",
+            host
+        )
+        .is_none());
     }
 }
