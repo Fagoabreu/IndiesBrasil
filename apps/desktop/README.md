@@ -14,10 +14,10 @@ O aplicativo guarda o par de tokens no cofre do sistema operacional — Credenti
 
 São duas validades, e é a diferença entre elas que faz a sessão durar um dia de trabalho sem incomodar:
 
-| O quê               | Duração | Para quê                                                       |
-| ------------------- | ------- | -------------------------------------------------------------- |
-| Token de acesso     | 1 hora  | Autentica as chamadas; é o que fica no disco                   |
-| Sessão e renovação  | 8 horas | Limite duro, contado do login no navegador                     |
+| O quê              | Duração | Para quê                                     |
+| ------------------ | ------- | -------------------------------------------- |
+| Token de acesso    | 1 hora  | Autentica as chamadas; é o que fica no disco |
+| Sessão e renovação | 8 horas | Limite duro, contado do login no navegador   |
 
 Quando o token de acesso vence, o aplicativo chama `POST /api/v1/desktop/refresh` sozinho e segue — a pessoa não vê nada. A renovação é de uso único: cada troca devolve um par novo e invalida o anterior. Se o servidor receber **o mesmo** token de renovação duas vezes, ele entende que existe uma cópia e encerra o dispositivo inteiro (sessões e renovações), porque nesse ponto não há como distinguir o dono da cópia. Um retry honesto logo depois de uma falha de rede cai nesse caso e pede login de novo — é o custo de não deixar uma cópia vazada valendo por 8 horas.
 
@@ -49,8 +49,10 @@ Daí a divisão de tarefas: **empacotamento** se valida com `npm run desktop:bui
 2. `npm run desktop:dev:local` — abre a janela do Tauri em modo desenvolvimento já com `JOGOS_SOCIAL_DESKTOP_LOCAL=1`.
 3. Clique em "Entrar": o navegador abre `http://127.0.0.1:3000/desktop/autorizar`. Sem sessão, a página manda para `/login` e volta para a autorização depois do login.
 4. "Autorizar aplicativo" redireciona para `http://127.0.0.1:<porta aleatória>/callback`, onde o próprio aplicativo escuta. A janela deve mostrar o nome de usuário e o botão passar a "Sair".
-5. Feche a janela e rode `npm run desktop:dev:local` de novo **sem** sair: a sessão deve voltar sozinha, vinda do cofre do sistema, sem abrir o navegador. No Gerenciador de Credenciais do Windows a entrada aparece em "Credenciais Genéricas" como `br.social.jogos.desktop/session`.
+5. Feche a janela e rode `npm run desktop:dev:local` de novo **sem** sair: o botão abre como "Verificando…" (a janela pergunta ao Rust quem está logado) e em seguida mostra o nome de usuário, vindo do cofre do sistema, sem abrir o navegador. No Gerenciador de Credenciais do Windows a entrada aparece em "Credenciais Genéricas" como `br.social.jogos.desktop/session`.
 6. "Sair" revoga a sessão no servidor e limpa o cofre; clicar duas vezes não deve dar erro (logout idempotente).
 7. Feche e abra de novo: a tela deve pedir login outra vez — é a prova de que o `Sair` apagou o par do sistema.
+
+O estado da conta é do Rust, não da interface: o React não guarda token nem decide se há sessão. Se a primeira verificação não conseguir falar com o servidor, o botão fica em "Entrar" (não há como afirmar que a pessoa está fora) e clicar nele **confirma o par do cofre** em vez de abrir o navegador — o erro antigo, "Saia da conta atual antes de iniciar outro login", deixava a janela sem saída quando a abertura caía numa rede ruim. Só quando o servidor recusa a renovação é que o par sai do cofre e o navegador abre.
 
 O `desktop:dev:local` não muda o ambiente do shell nem nenhum arquivo: a variável vale só para o processo do Tauri (`scripts/desktop-dev-local.js`). Se você rodar `npm run desktop:dev` direto, sem a variável, o navegador — e o catálogo — vão para produção.

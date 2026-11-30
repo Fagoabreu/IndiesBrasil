@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -46,23 +46,45 @@ function CatalogCard({ item, section }) {
 
 function DesktopAccount() {
   const [account, setAccount] = useState(null);
+  // `account` nulo não quer dizer "fora da conta": na abertura a janela ainda não
+  // perguntou nada ao Rust. Sem este estado ela mostrava "Entrar" para quem tinha
+  // sessão no cofre, e o clique esbarrava num login recusado pelo próprio Rust.
+  const [restoring, setRestoring] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  // Só uma sessão que chegou a ser confirmada pode "terminar". A primeira
+  // verificação, quando não há nada guardado, só descobre que não há conta.
+  const confirmed = useRef(false);
 
   useEffect(() => {
-    if (!account || pending) return;
+    // Enquanto o navegador está aberto, a resposta desta verificação seria a de
+    // antes do login — e apagaria o nome de usuário recém-obtido.
+    if (pending) return;
     let cancelled = false;
     async function verify() {
       try {
         const active = await invoke("desktop_account");
-        if (!cancelled && !active) {
+        if (cancelled) return;
+        if (active) {
+          confirmed.current = true;
+          setAccount(active);
+          setError("");
+        } else {
           setAccount(null);
-          setError("Sua sessão terminou. Entre novamente.");
+          if (confirmed.current) {
+            confirmed.current = false;
+            setError("Sua sessão terminou. Entre novamente.");
+          }
         }
       } catch {
-        // Uma falha de conexão não invalida a credencial.
+        // Falha de conexão não invalida a credencial guardada — mas depois de
+        // confirmada, o silêncio faria a pessoa achar que continua logada.
+        if (!cancelled && confirmed.current) setError("Sem conexão com o servidor.");
+      } finally {
+        if (!cancelled) setRestoring(false);
       }
     }
+    verify();
     const interval = window.setInterval(verify, 60_000);
     window.addEventListener("focus", verify);
     return () => {
@@ -70,7 +92,7 @@ function DesktopAccount() {
       window.clearInterval(interval);
       window.removeEventListener("focus", verify);
     };
-  }, [account, pending]);
+  }, [pending]);
 
   async function changeSession() {
     setPending(true);
@@ -78,9 +100,14 @@ function DesktopAccount() {
     try {
       if (account) {
         await invoke("desktop_logout");
+        confirmed.current = false;
         setAccount(null);
       } else {
-        setAccount(await invoke("desktop_login"));
+        // Com sessão guardada, o Rust confirma o par do cofre em vez de recusar:
+        // é o caso em que a abertura não conseguiu falar com o servidor.
+        const active = await invoke("desktop_login");
+        confirmed.current = true;
+        setAccount(active);
       }
     } catch (message) {
       setError(typeof message === "string" ? message : "Não foi possível alterar a sessão.");
@@ -89,11 +116,13 @@ function DesktopAccount() {
     }
   }
 
+  const label = restoring ? "Verificando…" : pending ? (account ? "Saindo…" : "Aguardando navegador…") : account ? "Sair" : "Entrar";
+
   return (
     <div className="account">
       {account && <span>{account.username}</span>}
-      <button type="button" disabled={pending} onClick={changeSession}>
-        {pending ? (account ? "Saindo…" : "Aguardando navegador…") : account ? "Sair" : "Entrar"}
+      <button type="button" disabled={pending || restoring} onClick={changeSession}>
+        {label}
       </button>
       {error && <span role="alert">{error}</span>}
     </div>

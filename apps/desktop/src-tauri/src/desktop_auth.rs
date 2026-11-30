@@ -412,8 +412,21 @@ pub async fn desktop_login(
         return Err("Já há uma operação de conta em andamento.".into());
     }
     let _in_flight = LoginInFlight(&session.login_in_flight);
+    // Já existe sessão guardada? Então "Entrar" confirma o que está no cofre em
+    // vez de recusar. Recusar deixava a janela num beco: a abertura pode não ter
+    // conseguido falar com o servidor (e o botão volta a "Entrar"), aí o clique
+    // esbarrava em "Saia da conta atual antes de iniciar outro login" — sem saída
+    // a não ser fechar o aplicativo. Se o servidor disser que a sessão acabou, o
+    // par sai do cofre e o fluxo segue para o navegador, que é o que a pessoa
+    // pediu.
     if load_credentials(&session).await.is_some() {
-        return Err("Saia da conta atual antes de iniciar outro login.".into());
+        match confirm_account(&client, &session).await {
+            // Devolver a conta em vez de abrir o navegador: quem já está dentro
+            // não precisa autorizar de novo.
+            Ok(Some(account)) => return Ok(account),
+            Ok(None) => {}
+            Err(error) => return Err(error),
+        }
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).await
         .map_err(|_| "Não foi possível receber o retorno do navegador.")?;
