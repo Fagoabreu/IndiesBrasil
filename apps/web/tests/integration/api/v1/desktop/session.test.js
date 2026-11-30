@@ -1,10 +1,10 @@
 const { default: orchestrator } = require("tests/orchestrator");
 import crypto from "node:crypto";
 import session from "models/session";
-import { createPrivilegedUser } from "tests/helpers/testUtils";
 import TEST_CREDENTIALS from "tests/helpers/testCredentials";
 import database from "infra/database";
 import webserver from "@/infra/webserver";
+import { authorizeDesktop, exchange, loginDesktop, readSession, revokeSession } from "tests/helpers/desktopAuth";
 
 /**
  * `POST`/`GET`/`DELETE /api/v1/desktop/session` — o que o aplicativo chama
@@ -15,60 +15,14 @@ import webserver from "@/infra/webserver";
  * aplicativo eterna, código reutilizável ou — pior — um token da web valendo
  * como token do aplicativo. São falhas silenciosas: o app só mostra "entrou".
  */
-const SESSION_URL = `${webserver.origin}/api/v1/desktop/session`;
-const AUTHORIZE_URL = `${webserver.origin}/api/v1/desktop/authorize`;
 const DESKTOP_SESSION_HOURS = session.DESKTOP_EXPIRATION_IN_MILLISECONDS / (60 * 60 * 1000);
+const DESKTOP_ACCESS_HOURS = session.DESKTOP_ACCESS_IN_MILLISECONDS / (60 * 60 * 1000);
 
 beforeAll(async () => {
   await orchestrator.waitForAllServices();
   await orchestrator.clearDatabase();
   await orchestrator.runPendingMigrations();
 });
-
-/**
- * Roda o fluxo do navegador e devolve o `code` pronto para ser trocado — é
- * assim que o aplicativo chega neste endpoint. O `verifier` sai daqui porque
- * só quem o gerou (o aplicativo) pode completar o PKCE.
- */
-async function authorizeDesktop({ email } = {}) {
-  const { user, sessionToken: browserSessionToken } = await createPrivilegedUser([], { email: email ?? `desktop.${crypto.randomUUID()}@gmail.com` });
-  const verifier = crypto.randomBytes(32).toString("base64url");
-  const request = {
-    redirect_uri: "http://127.0.0.1:50123/callback",
-    code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"),
-    state: crypto.randomBytes(32).toString("base64url"),
-  };
-
-  const response = await fetch(AUTHORIZE_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Origin: webserver.origin,
-      cookie: `session_id=${browserSessionToken}`,
-    },
-    body: JSON.stringify(request),
-    redirect: "manual",
-  });
-
-  const code = new URL(response.headers.get("location")).searchParams.get("code");
-  return { user, browserSessionToken, request, code, verifier };
-}
-
-function exchange(body) {
-  return fetch(SESSION_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-function readSession(token) {
-  return fetch(SESSION_URL, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-}
-
-function revokeSession(token) {
-  return fetch(SESSION_URL, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
-}
 
 describe("POST /api/v1/desktop/session", () => {
   describe("Formato do pedido", () => {
@@ -150,7 +104,7 @@ describe("POST /api/v1/desktop/session", () => {
   });
 
   describe("Troca válida", () => {
-    test("devolve um token de sessão de aplicativo", async () => {
+    test("devolve um par de tokens com prazos distintos", async () => {
       const { code, verifier, request } = await authorizeDesktop();
 
       const response = await exchange({ code, code_verifier: verifier, redirect_uri: request.redirect_uri });
@@ -158,12 +112,22 @@ describe("POST /api/v1/desktop/session", () => {
       expect(response.status).toBe(201);
       const body = await response.json();
 
-      expect(Object.keys(body).sort()).toEqual(["access_token", "expires_at"]);
+      expect(Object.keys(body).sort()).toEqual(["access_token", "expires_at", "refresh_expires_at", "refresh_token"]);
       expect(body.access_token).toMatch(/^[0-9a-f]{96}$/);
+      expect(body.refresh_token).toMatch(/^[0-9a-f]{96}$/);
+      expect(body.refresh_token).not.toBe(body.access_token);
 
-      const hoursToExpire = (new Date(body.expires_at).getTime() - Date.now()) / 3600000;
-      expect(hoursToExpire).toBeGreaterThan(DESKTOP_SESSION_HOURS - 0.1);
-      expect(hoursToExpire).toBeLessThanOrEqual(DESKTOP_SESSION_HOURS);
+      // O token de acesso vive 1 hora: é ele que fica no cofre do sistema
+      // operacional, onde qualquer processo do usuário consegue lê-lo.
+      const accessHours = (new Date(body.expires_at).getTime() - Date.now()) / 3600000;
+      expect(accessHours).toBeGreaterThan(DESKTOP_ACCESS_HOURS - 0.1);
+      expect(accessHours).toBeLessThanOrEqual(DESKTOP_ACCESS_HOURS);
+
+      // A sessão continua com as 8 horas de sempre — e a renovação não passa
+      // dela, senão "renovar" viraria sessão infinita.
+      const sessionHours = (new Date(body.refresh_expires_at).getTime() - Date.now()) / 3600000;
+      expect(sessionHours).toBeGreaterThan(DESKTOP_SESSION_HOURS - 0.1);
+      expect(sessionHours).toBeLessThanOrEqual(DESKTOP_SESSION_HOURS);
     });
 
     test("a sessão nasce com `client = 'desktop'` e o token vai para o banco em hash", async () => {
@@ -197,16 +161,69 @@ describe("POST /api/v1/desktop/session", () => {
       });
       expect(webResponse.status).toBe(200);
     });
+
+    test("registra o dispositivo e liga a sessão a ele", async () => {
+      const { user, code, verifier, request } = await authorizeDesktop({ email: "desktop.dispositivo@gmail.com" });
+
+      const response = await exchange({
+        code,
+        code_verifier: verifier,
+        redirect_uri: request.redirect_uri,
+        device: { name: "PC da produção", platform: "windows" },
+      });
+      expect(response.status).toBe(201);
+
+      const { rows: devices } = await database.query({
+        text: "select id, name, platform, revoked_at from desktop_devices where user_id = $1",
+        values: [user.id],
+      });
+      expect(devices).toHaveLength(1);
+      expect(devices[0]).toMatchObject({ name: "PC da produção", platform: "windows", revoked_at: null });
+
+      const { rows: sessions } = await database.query({
+        text: "select device_id from sessions where user_id = $1 and client = 'desktop'",
+        values: [user.id],
+      });
+      expect(sessions[0].device_id).toBe(devices[0].id);
+    });
+
+    test("sem `device`, entra e o dispositivo fica com nome genérico", async () => {
+      // Uma versão antiga do aplicativo não manda o campo. Recusar a troca por
+      // causa disso deslogaria quem só atualizou o servidor.
+      const { user, code, verifier, request } = await authorizeDesktop({ email: "desktop.sem.dispositivo@gmail.com" });
+
+      const response = await exchange({ code, code_verifier: verifier, redirect_uri: request.redirect_uri });
+      expect(response.status).toBe(201);
+
+      const { rows } = await database.query({
+        text: "select name, platform from desktop_devices where user_id = $1",
+        values: [user.id],
+      });
+      expect(rows).toEqual([{ name: "Jogos Social Desktop", platform: "desktop" }]);
+    });
+
+    test("`device` malformado responde 400 e não cria sessão", async () => {
+      // O campo é opcional, mas quando vem precisa ser usável: o valor aparece
+      // numa tela e é gravado como texto.
+      const { user, code, verifier, request } = await authorizeDesktop({ email: "desktop.device.invalido@gmail.com" });
+
+      const response = await exchange({
+        code,
+        code_verifier: verifier,
+        redirect_uri: request.redirect_uri,
+        device: "meu pc",
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).message).toBe("Identificação do dispositivo inválida.");
+
+      const { rows } = await database.query({
+        text: "select id from sessions where user_id = $1 and client = 'desktop'",
+        values: [user.id],
+      });
+      expect(rows).toHaveLength(0);
+    });
   });
 });
-
-/** Atalho: fluxo completo do navegador até o token de aplicativo pronto. */
-async function loginDesktop(options) {
-  const { code, verifier, request } = await authorizeDesktop(options);
-  const response = await exchange({ code, code_verifier: verifier, redirect_uri: request.redirect_uri });
-  const { access_token } = await response.json();
-  return { token: access_token };
-}
 
 describe("GET /api/v1/desktop/session", () => {
   describe("Token de aplicativo", () => {
@@ -240,7 +257,7 @@ describe("GET /api/v1/desktop/session", () => {
     });
 
     test("sessão expirada responde 401", async () => {
-      const { token } = await loginDesktop({ email: "desktop.expirado@gmail.com" });
+      const { access_token: token } = await loginDesktop({ email: "desktop.expirado@gmail.com" });
 
       await database.query({
         text: "update sessions set expires_at = now() - interval '1 minute' where token = $1",
@@ -286,7 +303,7 @@ describe("GET /api/v1/desktop/session", () => {
 
 describe("DELETE /api/v1/desktop/session", () => {
   test("estreia a sessão do aplicativo e responde 204", async () => {
-    const { token } = await loginDesktop({ email: "desktop.sair@gmail.com" });
+    const { access_token: token } = await loginDesktop({ email: "desktop.sair@gmail.com" });
 
     const response = await revokeSession(token);
     expect(response.status).toBe(204);
@@ -298,7 +315,7 @@ describe("DELETE /api/v1/desktop/session", () => {
   test("encerrar de novo responde 204 (idempotente)", async () => {
     // O aplicativo pode chamar `logout` duas vezes (clique duplo, retry de rede).
     // Um 401 aqui faria a tela mostrar erro depois de um logout que funcionou.
-    const { token } = await loginDesktop({ email: "desktop.sair.duas.vezes@gmail.com" });
+    const { access_token: token } = await loginDesktop({ email: "desktop.sair.duas.vezes@gmail.com" });
 
     await revokeSession(token);
 
@@ -335,7 +352,7 @@ describe("DELETE /api/v1/desktop/session", () => {
     // porque o encerramento é idempotente: "não havia sessão de aplicativo com
     // este token" é o mesmo estado final de "acabei de encerrar".
     const { browserSessionToken } = await authorizeDesktop({ email: "desktop.sair.cruzado@gmail.com" });
-    const { token } = await loginDesktop({ email: "desktop.sair.cruzado.sessao@gmail.com" });
+    const { access_token: token } = await loginDesktop({ email: "desktop.sair.cruzado.sessao@gmail.com" });
 
     const response = await revokeSession(browserSessionToken);
     expect(response.status).toBe(204);

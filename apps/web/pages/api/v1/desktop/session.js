@@ -24,7 +24,7 @@ export default createRouter()
   });
 
 async function exchange(req, res) {
-  const { code, code_verifier, redirect_uri } = req.body ?? {};
+  const { code, code_verifier, redirect_uri, device } = req.body ?? {};
   if (
     typeof code !== "string" ||
     !codePattern.test(code) ||
@@ -36,8 +36,31 @@ async function exchange(req, res) {
     throw new ValidationError({ message: "Código de autorização inválido." });
   }
 
-  const desktopSession = await session.exchangeDesktopCode(code, code_verifier, redirect_uri);
-  return res.status(201).json({ access_token: desktopSession.token, expires_at: desktopSession.expires_at });
+  const desktopSession = await session.exchangeDesktopCode(code, code_verifier, redirect_uri, parseDevice(device));
+  return res.status(201).json({
+    access_token: desktopSession.access_token,
+    expires_at: desktopSession.expires_at,
+    refresh_token: desktopSession.refresh_token,
+    refresh_expires_at: desktopSession.refresh_expires_at,
+  });
+}
+
+/**
+ * Dispositivo que está entrando, quando informado.
+ *
+ * Opcional para que uma versão antiga do aplicativo continue funcionando: o que
+ * ela não manda, o model preenche com um nome genérico. Mas quando o campo vem,
+ * ele precisa vir **completo e curto** — aceitar `device: "meu pc"` ou um nome
+ * de 10 kB seria transformar validação em sugestão.
+ */
+function parseDevice(device) {
+  if (device === undefined || device === null) return undefined;
+
+  const isShortText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+  const valid = typeof device === "object" && !Array.isArray(device) && isShortText(device.name, 60) && isShortText(device.platform, 40);
+  if (!valid) throw new ValidationError({ message: "Identificação do dispositivo inválida." });
+
+  return { name: device.name, platform: device.platform };
 }
 
 function getToken(req) {
