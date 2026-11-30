@@ -6,7 +6,28 @@ Na raiz, instale as dependências com `npm ci`. Com os [pré-requisitos do Tauri
 
 Para desenvolvimento da interface no navegador, rode `npm run dev -w @jogos-social/desktop` e abra `http://127.0.0.1:1420`. Para compilar apenas a interface, rode `npm run build -w @jogos-social/desktop`.
 
-O catálogo consulta os endpoints públicos de jogos e estúdios em `https://jogos.social.br`. O desktop faz as consultas pelo comando Rust com destinos fixos. O Vite fornece um proxy durante a prévia no navegador.
+O catálogo consulta os endpoints públicos de jogos e estúdios em `https://jogos.social.br`. O desktop faz as consultas pelo comando Rust com destinos fixos. O proxy do Vite existe **só** para a prévia no navegador e aponta para a web local (`http://127.0.0.1:3000`): se ela estiver desligada, a prévia mostra o erro em vez de ler dados de produção sem ninguém perceber.
+
+## Sessão: cofre do sistema, 1 hora e 8 horas
+
+O aplicativo guarda o par de tokens no cofre do sistema operacional — Credential Manager no Windows, Keychain no macOS — sob o serviço `br.social.jogos.desktop` e a entrada `session`. Fechar e reabrir a janela mantém a pessoa logada; não há token em arquivo de configuração nem em `localStorage`.
+
+São duas validades, e é a diferença entre elas que faz a sessão durar um dia de trabalho sem incomodar:
+
+| O quê               | Duração | Para quê                                                       |
+| ------------------- | ------- | -------------------------------------------------------------- |
+| Token de acesso     | 1 hora  | Autentica as chamadas; é o que fica no disco                   |
+| Sessão e renovação  | 8 horas | Limite duro, contado do login no navegador                     |
+
+Quando o token de acesso vence, o aplicativo chama `POST /api/v1/desktop/refresh` sozinho e segue — a pessoa não vê nada. A renovação é de uso único: cada troca devolve um par novo e invalida o anterior. Se o servidor receber **o mesmo** token de renovação duas vezes, ele entende que existe uma cópia e encerra o dispositivo inteiro (sessões e renovações), porque nesse ponto não há como distinguir o dono da cópia. Um retry honesto logo depois de uma falha de rede cai nesse caso e pede login de novo — é o custo de não deixar uma cópia vazada valendo por 8 horas.
+
+Cada login também registra um dispositivo em `desktop_devices` (nome e plataforma enviados na troca do `code`), que é o que a revogação por reuso derruba e o que uma futura tela de "onde estou logado" vai listar.
+
+Para esquecer a sessão à força, apague a entrada no gerenciador de credenciais do sistema; o aplicativo volta a pedir login. `Sair` no aplicativo já faz isso: revoga no servidor, apaga o par do cofre e limpa a memória.
+
+## Permissões da janela
+
+`src-tauri/capabilities/default.json` declara o privilégio mínimo: `core:default` e nada mais. O plugin de abrir URL (`tauri-plugin-opener`) **não** é exposto ao JavaScript — quem abre o navegador é o Rust, com a URL montada em `desktop_auth.rs`. Assim, um script injetado na interface não tem como abrir endereços arbitrários nem tocar em arquivos.
 
 ## Produção ou local: quem decide o endereço
 
@@ -28,6 +49,8 @@ Daí a divisão de tarefas: **empacotamento** se valida com `npm run desktop:bui
 2. `npm run desktop:dev:local` — abre a janela do Tauri em modo desenvolvimento já com `JOGOS_SOCIAL_DESKTOP_LOCAL=1`.
 3. Clique em "Entrar": o navegador abre `http://127.0.0.1:3000/desktop/autorizar`. Sem sessão, a página manda para `/login` e volta para a autorização depois do login.
 4. "Autorizar aplicativo" redireciona para `http://127.0.0.1:<porta aleatória>/callback`, onde o próprio aplicativo escuta. A janela deve mostrar o nome de usuário e o botão passar a "Sair".
-5. "Sair" revoga a sessão no servidor e limpa o token local; clicar duas vezes não deve dar erro (logout idempotente).
+5. Feche a janela e rode `npm run desktop:dev:local` de novo **sem** sair: a sessão deve voltar sozinha, vinda do cofre do sistema, sem abrir o navegador. No Gerenciador de Credenciais do Windows a entrada aparece em "Credenciais Genéricas" como `br.social.jogos.desktop/session`.
+6. "Sair" revoga a sessão no servidor e limpa o cofre; clicar duas vezes não deve dar erro (logout idempotente).
+7. Feche e abra de novo: a tela deve pedir login outra vez — é a prova de que o `Sair` apagou o par do sistema.
 
 O `desktop:dev:local` não muda o ambiente do shell nem nenhum arquivo: a variável vale só para o processo do Tauri (`scripts/desktop-dev-local.js`). Se você rodar `npm run desktop:dev` direto, sem a variável, o navegador — e o catálogo — vão para produção.

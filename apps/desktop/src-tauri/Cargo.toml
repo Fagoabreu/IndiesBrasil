@@ -16,3 +16,10 @@ getrandom = "0.4"
 sha2 = "0.11"
 tauri-plugin-opener = "2"
 tokio = { version = "1", features = ["net", "io-util", "sync", "time"] }
+
+# Cofre do sistema operacional. As features são por plataforma: em Windows usa o
+# Credential Manager (`windows-native`), no macOS a Keychain (`apple-native`). Em
+# plataformas sem store aplicável o crate cai num mock, e o
+# `desktop_auth::read_keychain` trata a falha como "não há sessão guardada" — o
+# aplicativo continua funcionando, só não lembra a sessão entre execuções.
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
