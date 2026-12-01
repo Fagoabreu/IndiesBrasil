@@ -1,5 +1,5 @@
 /**
- * Auditoria do fork vendorizado do Galene (`galene/`).
+ * Auditoria do fork vendorizado do Galene (`apps/webconference/`).
  *
  * O subprojeto é o upstream na tag fixada + as nossas customizações, editadas
  * direto na árvore. Não há arquivos de patch, então a única garantia de que
@@ -11,10 +11,10 @@
  * errado, ou um arquivo salvo em CRLF no Windows, produz o mesmo efeito.
  *
  * O que o script faz:
- *   1. obtém a árvore da tag em galene/UPSTREAM.md (baixa, ou usa --from);
- *   2. compara arquivo a arquivo, byte a byte, com galene/;
+ *   1. obtém a árvore da tag em apps/webconference/UPSTREAM.md (baixa, ou usa --from);
+ *   2. compara arquivo a arquivo, byte a byte, com apps/webconference/;
  *   3. exige que a divergência seja EXATAMENTE o conjunto documentado em
- *      galene/UPSTREAM.md (adições nossas + arquivos do upstream modificados).
+ *      apps/webconference/UPSTREAM.md (adições nossas + arquivos do upstream modificados).
  *
  * Códigos de saída:
  *   0  árvore fiel ao upstream + customizações esperadas
@@ -32,7 +32,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const ROOT = process.cwd();
-const GALENE_DIR = path.join(ROOT, "galene");
+const GALENE_DIR = path.join(ROOT, "apps", "webconference");
 const UPSTREAM_MD = path.join(GALENE_DIR, "UPSTREAM.md");
 
 /** Arquivos que só existem aqui (não vêm do upstream). */
@@ -59,7 +59,7 @@ function ignore(rel) {
 }
 
 /**
- * A tag é lida do `galene/UPSTREAM.md` (tabela "Versão base") para não existir
+ * A tag é lida do `apps/webconference/UPSTREAM.md` (tabela "Versão base") para não existir
  * uma segunda cópia que possa divergir da documentação.
  */
 function readBaseTag() {
@@ -191,7 +191,7 @@ async function main() {
     if (!ours.has(rel)) problems.push(`arquivo nosso sumiu: ${rel}`);
   }
 
-  console.log(`Tag base: ${tag}  (lida de galene/UPSTREAM.md)`);
+  console.log(`Tag base: ${tag}  (lida de apps/webconference/UPSTREAM.md)`);
   console.log(`  arquivos nossos ......... ${ours.size}`);
   console.log(`  arquivos do upstream .... ${theirs.size}`);
   console.log(`  adições nossas .......... ${added.length}/${EXPECTED_ADDED.size}`);
@@ -209,12 +209,12 @@ async function main() {
   }
 
   if (problems.length) {
-    console.error("\n✖ divergência em relação ao documentado em galene/UPSTREAM.md:");
+    console.error("\n✖ divergência em relação ao documentado em apps/webconference/UPSTREAM.md:");
     for (const problem of problems) console.error(`  - ${problem}`);
     console.error(
-      "\nSe a mudança é intencional: atualize as tabelas de galene/UPSTREAM.md\n" +
+      "\nSe a mudança é intencional: atualize as tabelas de apps/webconference/UPSTREAM.md\n" +
         "e, tratando-se de customização do cliente, descreva a intenção em\n" +
-        "galene/CUSTOMIZATIONS.md.",
+        "apps/webconference/CUSTOMIZATIONS.md.",
     );
     process.exit(1);
   }

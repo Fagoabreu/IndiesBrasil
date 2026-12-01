@@ -27,7 +27,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(__dirname, "..");
+const WEB_ROOT = path.join(ROOT, "apps", "web");
 
 /**
  * Os dois arquivos do core. O `.worker.js` só existe na build multithread.
@@ -50,7 +51,7 @@ const FFMPEG_FILES = ["worker.js", "const.js", "errors.js"];
 
 const SOURCE_DIR = path.join(ROOT, "node_modules", "@ffmpeg", "core", "dist", "esm");
 const WORKER_SOURCE_DIR = path.join(ROOT, "node_modules", "@ffmpeg", "ffmpeg", "dist", "esm");
-const TARGET_DIR = path.join(ROOT, "public", "ffmpeg");
+const TARGET_DIR = path.join(WEB_ROOT, "public", "ffmpeg");
 
 /** Lista única de origem → arquivos, para o laço de cópia não ter dois formatos. */
 const SOURCES = [

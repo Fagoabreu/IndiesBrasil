@@ -1,0 +1,54 @@
+/* Página de autorização do aplicativo desktop.
+ *
+ * Tem módulo PRÓPRIO em vez de importar `pages/login/Login.module.css` como
+ * antes: `scripts/audit-css-modules.js` valida cada página contra o CSS que ela
+ * importa, e reaproveitar o módulo de outra página é o tipo de acoplamento que
+ * quebra em silêncio (renomear `.card` no login deixaria esta página sem estilo
+ * e sem erro de build). As declarações abaixo são as mesmas do login de
+ * propósito — o utilizador deve reconhecer o ecrã como parte do mesmo fluxo.
+ */
+.page {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 3rem;
+}
+
+.card {
+  width: 100%;
+  max-width: 480px;
+  padding: 36px;
+  border-radius: 14px;
+  border: 1px solid var(--borderColor-muted);
+  background: var(--bgColor-default);
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--brand-card-glow);
+}
+
+/* Linha de acento no topo do cartão. */
+.card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--brand-gradient-h);
+}
+
+.title {
+  margin-bottom: 28px;
+  text-align: center;
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* `<p>` porque o `Text` do Primer só se justifica quando há `sx` — a regra
+ * `primer-react/no-unnecessary-components` do ESLint falha o CI caso contrário. */
+.text {
+  margin: 0 0 20px;
+}
