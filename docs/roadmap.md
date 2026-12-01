@@ -72,15 +72,16 @@ Objetivo: virar a comunidade onde o desenvolvedor indie brasileiro se apresenta,
 
 Objetivo: parar de ser catálogo e passar a hospedar. É a fase mais cara e a que muda a natureza do projeto: hoje o site **não hospeda** o asset — `assets.external_url` aponta para itch.io, Kenney, OpenGameArt e afins, justamente para não pagar banda de terceiros.
 
-| Item                                                                                                                 | Nota de partida                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Custo de storage** (Amazon S3, alternativa nacional ou hospedagem própria) e teto de arquivo de post acima de 5 MB | Hoje o limite prático vem do upload para o Cloudinary. A decisão é escolher egress e backup antes de escolher fornecedor      |
-| **Armazenamento de jogos** — rodar no navegador ou guardar o instalador/executável                                   | Duas trilhas bem diferentes: build web (HTML5/WebGL/WASM, roda em iframe com sandbox) e binário para download                 |
-| **Game jams** com integração com a agenda e postagens                                                                | O _tipo de evento_ "Game Jam" já existe na agenda. Falta o sistema: submissão de jogo, prazo, votação e ranking               |
-| **Integração Git / deploy automático** de demos e executáveis                                                        | Pipeline que transforma um push ou tag do repositório do estúdio em build publicado, com histórico de versão                  |
-| **Storage do jogo final** (jogos gratuitos)                                                                          | Depende do item 1 e da política de moderação de binário                                                                       |
-| **Área de divulgação de crowdfunding**                                                                               | Vitrine de campanha em andamento, com link externo e prazo — não é gateway de pagamento                                       |
-| **Financiamento da rede social** (sustentável, sem foco no lucro)                                                    | Definir o modelo antes de crescer: doação recorrente, apoio de estúdios, edital ou serviço pago. Muda o que a fase 5 pode ser |
+| Item                                                                                                                 | Nota de partida                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Custo de storage** (Amazon S3, alternativa nacional ou hospedagem própria) e teto de arquivo de post acima de 5 MB | Hoje o limite prático vem do upload para o Cloudinary. A decisão é escolher egress e backup antes de escolher fornecedor                                                                 |
+| **Armazenamento de jogos** — rodar no navegador ou guardar o instalador/executável                                   | Duas trilhas bem diferentes: build web (HTML5/WebGL/WASM, roda em iframe com sandbox) e binário para download                                                                            |
+| **Game jams** com integração com a agenda e postagens                                                                | O _tipo de evento_ "Game Jam" já existe na agenda. Falta o sistema: submissão de jogo, prazo, votação e ranking                                                                          |
+| **Integração Git / deploy automático** de demos e executáveis                                                        | Pipeline que transforma um push ou tag do repositório do estúdio em build publicado, com histórico de versão                                                                             |
+| **Storage do jogo final** (jogos gratuitos)                                                                          | Depende do item 1 e da política de moderação de binário                                                                                                                                  |
+| **Direito de download do comprador** (entitlement)                                                                   | Sem isto, "comprou" e "pode instalar" são coisas separadas. Hoje `store_orders.status = paid` registra o pagamento, mas nada liga esse status a um arquivo — a fase 5 depende deste item |
+| **Área de divulgação de crowdfunding**                                                                               | Vitrine de campanha em andamento, com link externo e prazo — não é gateway de pagamento                                                                                                  |
+| **Financiamento da rede social** (sustentável, sem foco no lucro)                                                    | Definir o modelo antes de crescer: doação recorrente, apoio de estúdios, edital ou serviço pago. Muda o que a fase 5 pode ser                                                            |
 
 **Riscos que precisam de decisão antes do primeiro upload de binário:**
 
@@ -121,13 +122,14 @@ Objetivo: acompanhar o projeto, não só divulgá-lo. Referências de mercado: N
 
 Objetivo: vender. A base já está construída e **desligada de propósito**: `STORE_SALES_ENABLED` (`lib/store-constants.js`) bloqueia o pedido no servidor e mostra o aviso em `/loja`. Não é código faltando — é decisão de produto esperando o resto.
 
-| Item                                                        | Estado | Nota                                                                                                               |
-| ----------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| **Indicar produtos na loja do estúdio**                     | 🟡     | `/estudios/[slug]/loja` e `store_products` existem, com elegibilidade do estúdio (CNPJ válido, endereço e contato) |
-| **Pedido de compra e direcionamento para o estúdio**        | 🟡     | O pedido é registrado e conduzido pelo estúdio; não há checkout                                                    |
-| **Acompanhamento de pedido**                                | 🟡     | `/loja/pedidos` lista o pedido; falta status por etapa com notificação                                             |
-| **Integração com meios de pagamento** (Pix, boleto, cartão) | ⬜     | Não existe. É o item que autoriza ligar a flag                                                                     |
-| **Conformidade fiscal**                                     | ⬜     | Não existe. É o item que decide se a plataforma **intermedia** ou apenas **indica**                                |
+| Item                                                        | Estado | Nota                                                                                                                                                                              |
+| ----------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Indicar produtos na loja do estúdio**                     | 🟡     | `/estudios/[slug]/loja` e `store_products` existem, com elegibilidade do estúdio (CNPJ válido, endereço e contato)                                                                |
+| **Pedido de compra e direcionamento para o estúdio**        | 🟡     | O pedido é registrado e conduzido pelo estúdio; não há checkout                                                                                                                   |
+| **Acompanhamento de pedido**                                | 🟡     | `/loja/pedidos` lista o pedido; falta status por etapa com notificação                                                                                                            |
+| **Biblioteca de compras no aplicativo**                     | ⬜     | Jogos comprados na loja, com instalador para a máquina, ao lado dos jogos seguidos e cursos em `/api/v1/desktop/library`. Depende do entitlement da fase 3 e do arquivo hospedado |
+| **Integração com meios de pagamento** (Pix, boleto, cartão) | ⬜     | Não existe. É o item que autoriza ligar a flag                                                                                                                                    |
+| **Conformidade fiscal**                                     | ⬜     | Não existe. É o item que decide se a plataforma **intermedia** ou apenas **indica**                                                                                               |
 
 **A decisão que muda tudo: intermediar ou indicar.**
 
@@ -156,4 +158,4 @@ Cada fase tem **uma** decisão que trava as outras. Adiar essas decisões é o q
 - **Data de entrega.** O ano indica ordem de prioridade.
 - **Que a fase anterior esteja 100% pronta.** A verificação de membros, por exemplo, pode atravessar 2026/2027 sem travar o resto.
 - **Tempo real.** Mensagens e notificações continuam por consulta; tempo real não está em nenhuma fase.
-- **App nativo.** Tudo é web.
+- **App nativo de loja.** Existe um cliente desktop (Tauri, em `apps/desktop`) que é a web numa janela; aplicativo para celular e publicação em App Store/Play Store não estão em nenhuma fase.
