@@ -7,6 +7,9 @@ apps/desktop/src-tauri/target
 apps/desktop/src-tauri/gen
 coverage
 
+# Sem parser: `prettier --check .` falharia em vez de ignorar.
+.gitattributes
+
 # ── Galene (fork vendorizado do upstream — ver apps/webconference/UPSTREAM.md) ──────────
 # Prettier não formata o que veio do upstream. Reformatar a árvore quebraria a
 # fidelidade byte a byte com a tag de origem — que é o que sustenta o rebase e
