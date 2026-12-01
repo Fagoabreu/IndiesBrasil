@@ -23,6 +23,39 @@ Settings → **Build and Deployment** → **Root Directory**:
 
 O Build Command vem de [`apps/web/vercel.json`](../../apps/web/vercel.json): `npm run build`, **não** `next build`. O script encadeia `ffmpeg:sync`, que copia ~32 MB do core do ffmpeg.wasm de `node_modules` para `public/ffmpeg/`. Essa pasta é ignorada no git, então sem o passo o build passa e a ferramenta de compressão responde `404` no `.wasm`.
 
+## Se o erro continuar depois de mudar o Root Directory
+
+Antes de mexer em mais nada, vale separar as três causas possíveis — todas fora do repositório:
+
+1. **O check do PR é de um deployment anterior.** O "Vercel – \<projeto\>" fica preso ao commit que o gerou; mudar o Root Directory não reescreve o resultado já publicado. Compare o SHA do check com o do ramo e, se não bater, faça _Redeploy_ (Deployments → ⋯ → Redeploy, **sem** "use existing build cache") ou envie um commit novo.
+2. **O projeto que constrói o PR não é o que foi editado.** O nome aparece no próprio check; a configuração tem de ser mudada nesse projeto.
+3. **O Root Directory não chegou a ser gravado.** O sinal objetivo está no log: se o erro ainda aponta `/vercel/path0/.next`, para esse build a raiz do projeto continuava a ser a raiz do repositório.
+
+Note que o código do repositório não tem como corrigir nenhuma das três: o [`apps/web/vercel.json`](../../apps/web/vercel.json) só é lido **depois** de o Root Directory apontar para `apps/web` — com a raiz errada, o ficheiro nem entra no build.
+
+### Conferir e corrigir sem o painel
+
+Com um token pessoal (Account Settings → Tokens):
+
+```bash
+# 1. Qual é o valor atual?
+curl -s "https://api.vercel.com/v9/projects" \
+  -H "Authorization: Bearer $VERCEL_TOKEN" \
+  | jq '.projects[]
+        | select(.link.repo == "Fagoabreu/IndiesBrasil")
+        | {name, rootDirectory, framework, nodeVersion, buildCommand, installCommand, sourceFilesOutsideRootDirectory}'
+```
+
+```bash
+# 2. Aplicar o que este documento pede
+curl -X PATCH "https://api.vercel.com/v9/projects/<nome-ou-id>" \
+  -H "Authorization: Bearer $VERCEL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"rootDirectory":"apps/web","framework":"nextjs","nodeVersion":"24.x","buildCommand":null,"installCommand":null,"sourceFilesOutsideRootDirectory":true}'
+```
+
+`sourceFilesOutsideRootDirectory: true` é o toggle "Include source files outside of the Root Directory in the Build Step". Os `null` limpam overrides que tenham ficado no painel — assim o Build Command volta a vir do `vercel.json` e o Install Command volta ao `npm install` na raiz (necessário para o `node_modules` hoisted). Se a API recusar `null`, omita os dois campos e limpe-os no painel. O `PATCH` não dispara deployment: é preciso o Redeploy, ou um commit novo.
+
 ## O que a Vercel não resolve
 
 - **Banco**: `getServerSideProps` e as rotas de API consultam o Postgres a cada requisição. O banco precisa aceitar conexão de fora (SSL, IP liberado no firewall) e o schema precisa estar migrado — a Vercel não roda `migrations:up`.
