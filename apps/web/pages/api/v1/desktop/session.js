@@ -13,7 +13,7 @@ export default createRouter()
     res.setHeader("Cache-Control", "no-store");
     return next();
   })
-  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.write }), exchange)
+  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.desktop }), exchange)
   .get(authenticateDesktop, controller.canRequest("read:session"), read)
   .delete(revoke)
   .handler({
