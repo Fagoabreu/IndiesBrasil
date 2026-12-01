@@ -115,6 +115,18 @@ export async function loginDesktopAs(browserSessionToken, { device } = {}) {
 }
 
 export const DESKTOP_DEVICES_URL = `${webserver.origin}/api/v1/desktop/devices`;
+export const DESKTOP_LIBRARY_URL = `${webserver.origin}/api/v1/desktop/library`;
+
+/**
+ * Lê a biblioteca como o aplicativo faz: com o token de acesso no cabeçalho.
+ *
+ * Sem cookie de propósito — é o que separa esta rota do que a web consome. Um
+ * teste que mandasse o cookie passaria mesmo se a autenticação por Bearer
+ * estivesse quebrada.
+ */
+export function readLibrary(accessToken) {
+  return fetch(DESKTOP_LIBRARY_URL, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} });
+}
 
 /** Lista os dispositivos como a tela de configurações faz: com o cookie da web. */
 export function listDevices(browserSessionToken) {

@@ -2,8 +2,8 @@
 
 mod desktop_auth;
 
-use std::time::Duration;
 use serde::Deserialize;
+use std::time::Duration;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,7 +30,11 @@ async fn list_catalog(
     let request_failed = |_| "Falha ao consultar o catálogo.".to_string();
     let response = client
         .get(format!("{}{url}", desktop_auth::origin()))
-        .query(&[("page", page.to_string()), ("limit", "20".into()), ("search", search)])
+        .query(&[
+            ("page", page.to_string()),
+            ("limit", "20".into()),
+            ("search", search),
+        ])
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
@@ -48,7 +52,13 @@ fn main() {
         .manage(client)
         .manage(desktop_auth::DesktopSession::default())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![list_catalog, desktop_auth::desktop_login, desktop_auth::desktop_account, desktop_auth::desktop_logout])
+        .invoke_handler(tauri::generate_handler![
+            list_catalog,
+            desktop_auth::desktop_login,
+            desktop_auth::desktop_account,
+            desktop_auth::desktop_logout,
+            desktop_auth::desktop_library
+        ])
         .run(tauri::generate_context!())
         .expect("falha ao iniciar Jogos Social");
 }

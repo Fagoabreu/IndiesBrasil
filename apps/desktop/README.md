@@ -25,6 +25,18 @@ Cada login também registra um dispositivo em `desktop_devices` (nome da máquin
 
 Para esquecer a sessão à força, apague a entrada no gerenciador de credenciais do sistema; o aplicativo volta a pedir login. `Sair` no aplicativo já faz isso: revoga no servidor, apaga o par do cofre e limpa a memória.
 
+## Biblioteca: o que é meu, lido com o token do cofre
+
+A aba **Biblioteca** mostra duas listas — os jogos que a pessoa segue e os cursos em que se inscreveu —, vindas de `GET /api/v1/desktop/library`. O catálogo responde "o que existe"; esta rota responde "o que é meu", e são duas listas porque um jogo e um curso não compartilham nem o campo de título (`name` contra `title`).
+
+A leitura é autenticada pelo `Authorization: Bearer` da sessão do aplicativo, nunca pelo cookie da web: a sessão desktop vive 8 horas fora do navegador, e aceitar cookie aqui faria a credencial de um valer no outro. O webview não vê o token — quem chama o servidor é o comando Rust `desktop_library`.
+
+O comando reusa o caminho de renovação da abertura do aplicativo, com uma diferença que importa: um `401` na primeira tentativa **não** apaga o par do cofre. Ele tenta `POST /api/v1/desktop/refresh` e repete a leitura, e só descarta a sessão quando a própria renovação é recusada. Sem isso a biblioteca diria "sua sessão terminou" a cada hora, que é exatamente a validade do token de acesso. O par renovado é gravado no cofre **antes** da segunda chamada: o servidor já o emitiu e considera o refresh antigo gasto, então guardá-lo só no sucesso da leitura faria uma queda de rede no meio derrubar a sessão no próximo arranque.
+
+No servidor as listas são **filtradas** por permissão em vez de a rota exigir as duas: quem perde `read:game:follow` continua vendo os cursos, e só a conta sem nenhuma das duas recebe `403`. A aba só aparece dentro do aplicativo (`isTauri()`), porque na prévia do navegador o comando Rust não existe.
+
+Compras da loja **ainda não aparecem** aqui, e não é esquecimento de tela: `store_products` guarda descrição e prazo de entrega, não um arquivo. Produto digital hoje é entregue pelo estúdio fora da plataforma, e o pedido só registra que existiu. Listar um jogo comprado com botão de instalar exige três peças que ainda não existem — o arquivo hospedado, o direito de download ligado a um pedido pago e um meio confiável de confirmar o pagamento (fases 3 e 5 do [roadmap](../../docs/roadmap.md)). O contrato de hoje já deixa espaço: `{ games, courses }` cresce com uma chave nova (ou um campo `download` dentro do item de jogo) sem quebrar este cliente, que ignora o que não conhece.
+
 ## Permissões da janela
 
 `src-tauri/capabilities/default.json` declara o privilégio mínimo: `core:default` e nada mais. O plugin de abrir URL (`tauri-plugin-opener`) **não** é exposto ao JavaScript — quem abre o navegador é o Rust, com a URL montada em `desktop_auth.rs`. Assim, um script injetado na interface não tem como abrir endereços arbitrários nem tocar em arquivos.
@@ -52,6 +64,7 @@ Daí a divisão de tarefas: **empacotamento** se valida com `npm run desktop:bui
 5. Feche a janela e rode `npm run desktop:dev:local` de novo **sem** sair: o botão abre como "Verificando…" (a janela pergunta ao Rust quem está logado) e em seguida mostra o nome de usuário, vindo do cofre do sistema, sem abrir o navegador. No Gerenciador de Credenciais do Windows a entrada aparece em "Credenciais Genéricas" como `br.social.jogos.desktop/session`.
 6. "Sair" revoga a sessão no servidor e limpa o cofre; clicar duas vezes não deve dar erro (logout idempotente).
 7. Feche e abra de novo: a tela deve pedir login outra vez — é a prova de que o `Sair` apagou o par do sistema.
+8. Com a sessão aberta, clique em **Biblioteca**: devem aparecer os jogos que a conta segue e os cursos em que está inscrita em `http://127.0.0.1:3000`. Conta nova mostra a biblioteca vazia, com a frase explicando o que fazer — não um erro.
 
 O estado da conta é do Rust, não da interface: o React não guarda token nem decide se há sessão. Se a primeira verificação não conseguir falar com o servidor, o botão fica em "Entrar" (não há como afirmar que a pessoa está fora) e clicar nele **confirma o par do cofre** em vez de abrir o navegador — o erro antigo, "Saia da conta atual antes de iniciar outro login", deixava a janela sem saída quando a abertura caía numa rede ruim. Só quando o servidor recusa a renovação é que o par sai do cofre e o navegador abre.
 
