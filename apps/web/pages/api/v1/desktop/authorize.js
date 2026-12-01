@@ -13,7 +13,7 @@ export default createRouter()
     res.setHeader("Referrer-Policy", "no-referrer");
     return next();
   })
-  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.write }), approve)
+  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.desktop }), approve)
   .handler(controller.errorHandlers);
 
 async function approve(req, res) {

@@ -37,7 +37,7 @@ export default createRouter()
     res.setHeader("Cache-Control", "no-store");
     return next();
   })
-  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.write }), rotate)
+  .post(controller.rateLimitBy({ limiter: rateLimit.limiters.desktop }), rotate)
   .handler({
     ...controller.errorHandlers,
     onError(error, req, res) {

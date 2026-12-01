@@ -263,6 +263,20 @@ async fn receive_code(listener: TcpListener, state: &str, host: &str) -> Result<
     .map_err(|_| "O tempo para autorizar no navegador terminou. Tente novamente.".to_string())?
 }
 
+/// Texto para uma resposta que não é a esperada.
+///
+/// `429` tem frase própria porque nenhuma das mensagens genéricas serve: não é
+/// falha de rede nem sessão encerrada, é o servidor pedindo uma pausa. Dizer
+/// "sua sessão terminou" manda a pessoa entrar de novo na hora — e cada tentativa
+/// conta no mesmo limite, então a mensagem errada prolonga o bloqueio.
+fn unexpected_status(status: StatusCode, fallback: &str) -> String {
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.".to_string()
+    } else {
+        fallback.to_string()
+    }
+}
+
 async fn fetch_account(client: &Client, token: &str) -> Result<AccountState, String> {
     let res = client
         .get(format!("{}{API_PATH}", origin()))
@@ -273,13 +287,9 @@ async fn fetch_account(client: &Client, token: &str) -> Result<AccountState, Str
     match res.status() {
         StatusCode::UNAUTHORIZED => Ok(AccountState::Expired),
         StatusCode::FORBIDDEN => Ok(AccountState::Forbidden),
+        status if !status.is_success() => Err(unexpected_status(status, NETWORK_ERROR)),
         _ => {
-            let account = res
-                .error_for_status()
-                .map_err(|_| NETWORK_ERROR)?
-                .json()
-                .await
-                .map_err(|_| NETWORK_ERROR)?;
+            let account = res.json().await.map_err(|_| NETWORK_ERROR)?;
             Ok(AccountState::Active(account))
         }
     }
@@ -298,15 +308,14 @@ async fn renew(client: &Client, refresh_token: &str) -> Result<Option<Credential
         .send()
         .await
         .map_err(|_| NETWORK_ERROR)?;
-    if res.status() == StatusCode::UNAUTHORIZED {
+    let status = res.status();
+    if status == StatusCode::UNAUTHORIZED {
         return Ok(None);
     }
-    let body: RefreshResponse = res
-        .error_for_status()
-        .map_err(|_| NETWORK_ERROR)?
-        .json()
-        .await
-        .map_err(|_| NETWORK_ERROR)?;
+    if !status.is_success() {
+        return Err(unexpected_status(status, NETWORK_ERROR));
+    }
+    let body: RefreshResponse = res.json().await.map_err(|_| NETWORK_ERROR)?;
     Ok(Some(Credentials {
         access_token: body.access_token,
         refresh_token: body.refresh_token,
@@ -548,12 +557,14 @@ pub async fn desktop_login(
         .send()
         .await
         .map_err(|_| NETWORK_ERROR)?;
-    let exchanged: SessionResponse = res
-        .error_for_status()
-        .map_err(|_| "A autorização do aplicativo expirou ou foi recusada.")?
-        .json()
-        .await
-        .map_err(|_| NETWORK_ERROR)?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(unexpected_status(
+            status,
+            "A autorização do aplicativo expirou ou foi recusada.",
+        ));
+    }
+    let exchanged: SessionResponse = res.json().await.map_err(|_| NETWORK_ERROR)?;
     let credentials = Credentials {
         access_token: exchanged.access_token,
         refresh_token: exchanged.refresh_token,
@@ -634,12 +645,17 @@ async fn get_json(
         .send()
         .await
         .map_err(|_| NETWORK_ERROR)?;
-    if res.status() == StatusCode::UNAUTHORIZED {
+    let status = res.status();
+    if status == StatusCode::UNAUTHORIZED {
         return Ok(None);
     }
+    if !status.is_success() {
+        return Err(unexpected_status(
+            status,
+            "Não foi possível carregar a biblioteca.",
+        ));
+    }
     let value = res
-        .error_for_status()
-        .map_err(|_| "Não foi possível carregar a biblioteca.".to_string())?
         .json()
         .await
         .map_err(|_| "Não foi possível carregar a biblioteca.".to_string())?;
@@ -701,10 +717,27 @@ pub async fn desktop_library(
 #[cfg(test)]
 mod tests {
     use super::{
-        callback_code, clamp_device_name, device_name, origin, resolve_origin, Credentials,
-        API_PATH, DEVICE_NAME, DEVICE_NAME_MAX_LEN, LIBRARY_PATH, LOCAL_ORIGIN, PRODUCTION_ORIGIN,
-        REFRESH_PATH,
+        callback_code, clamp_device_name, device_name, origin, resolve_origin, unexpected_status,
+        Credentials, API_PATH, DEVICE_NAME, DEVICE_NAME_MAX_LEN, LIBRARY_PATH, LOCAL_ORIGIN,
+        PRODUCTION_ORIGIN, REFRESH_PATH,
     };
+    use reqwest::StatusCode;
+
+    #[test]
+    fn a_rate_limit_is_not_reported_as_an_expired_session() {
+        // O `429` das rotas do aplicativo era traduzido como "a autorização
+        // expirou" (ou "problema de conexão"). Quem lia isso tentava de novo na
+        // hora, e cada tentativa consumia mais do mesmo limite — o bloqueio se
+        // renovava sozinho. A frase própria corta esse ciclo.
+        assert_eq!(
+            unexpected_status(StatusCode::TOO_MANY_REQUESTS, "outro texto"),
+            "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente."
+        );
+        assert_eq!(
+            unexpected_status(StatusCode::BAD_REQUEST, "outro texto"),
+            "outro texto"
+        );
+    }
 
     #[test]
     fn only_a_debug_build_can_point_at_the_local_app() {

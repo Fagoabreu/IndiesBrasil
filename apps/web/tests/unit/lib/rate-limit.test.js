@@ -125,4 +125,30 @@ describe("lib/rate-limit.js — crawler e teto do sitemap", () => {
       expect(limiter.check("203.0.113.11").allowed).toBe(true);
     });
   });
+
+  describe("teto da entrada do aplicativo", () => {
+    test("esgotar as escritas da web não bloqueia o login do desktop", () => {
+      const key = "203.0.113.12";
+      rateLimit.reset();
+
+      for (let i = 0; i < rateLimit.limiters.write.max; i += 1) {
+        rateLimit.limiters.write.check(key);
+      }
+
+      // O balde era o mesmo `write`, então 30 escritas legítimas na web (seguir
+      // um jogo, denunciar um perfil) faziam `/desktop/authorize`,
+      // `/desktop/session` e `/desktop/refresh` responderem `429`. O aplicativo
+      // traduzia isso como "sua sessão terminou", e cada nova tentativa somava
+      // mais um bloqueio — o usuário ficava sem saída.
+      expect(rateLimit.limiters.write.check(key).allowed).toBe(false);
+      expect(rateLimit.limiters.desktop.check(key).allowed).toBe(true);
+
+      rateLimit.reset();
+    });
+
+    test("o teto do aplicativo é maior que o das escritas de conteúdo", () => {
+      expect(rateLimit.limiters.desktop).not.toBe(rateLimit.limiters.write);
+      expect(rateLimit.limiters.desktop.max).toBeGreaterThan(rateLimit.limiters.write.max);
+    });
+  });
 });

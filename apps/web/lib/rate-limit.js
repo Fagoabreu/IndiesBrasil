@@ -63,6 +63,14 @@ const limiters = {
   reset: createLimiter({ name: "reset", max: 5, windowMs: 60 * 60 * 1000 }),
   // Escrita em conteúdo (depoimentos, denúncias): limita spam autenticado.
   write: createLimiter({ name: "write", max: 30, windowMs: 10 * 60 * 1000 }),
+  // Entrada do aplicativo: autorizar no navegador, trocar o código de uso único
+  // e renovar o par. Balde próprio de propósito — com o `write` comum, um dia de
+  // escritas na web (seguir jogo, denúncia) consumia as 30 tentativas e o login
+  // do aplicativo passava a responder `429` sem que a pessoa tivesse feito nada
+  // nele. O teto é folgado para repetir o login algumas vezes e continua curto
+  // para segurar amplificação: o código de autorização tem 43 caracteres
+  // aleatórios, então o risco aqui nunca foi adivinhar, foi volume.
+  desktop: createLimiter({ name: "desktop", max: 60, windowMs: 10 * 60 * 1000 }),
   // Mensagens diretas: duas janelas, porque o abuso tem duas formas — rajada
   // numa mesma conversa e volume ao longo do dia (assédio em massa pela lista
   // de membros). A chave é o `id` do usuário, não o IP: a conta é que abusa.
