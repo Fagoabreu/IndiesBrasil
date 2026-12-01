@@ -44,6 +44,115 @@ function CatalogCard({ item, section }) {
   );
 }
 
+/**
+ * Curso na biblioteca.
+ *
+ * Não reaproveita `CatalogCard` porque curso não tem `name` nem
+ * `studio_name`: tem `title` e o `username` de quem publicou. Forçar o mesmo
+ * componente faria um dos dois mostrar campos vazios.
+ */
+function CourseCard({ course }) {
+  const image = mediaUrl(course.cover_url);
+  const lessons = Number(course.lesson_count);
+  return (
+    <article className="card">
+      {image && <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+      <div className="card-body">
+        <h2>{course.title}</h2>
+        {course.owner_username && <p className="studio">por {course.owner_username}</p>}
+        {course.description && <p>{course.description}</p>}
+        {lessons > 0 && <p className="note">{lessons === 1 ? "1 aula" : `${lessons} aulas`}</p>}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * O que a pessoa já escolheu: jogos que segue e cursos em que se inscreveu.
+ *
+ * A leitura passa pelo Rust (`desktop_library`) porque o token vive no cofre do
+ * sistema: o webview nunca vê a credencial. É também o único caminho em que o
+ * token de acesso vencido é renovado sem a pessoa perceber — o `invoke` devolve
+ * sucesso mesmo quando o servidor respondeu `401` na primeira tentativa.
+ *
+ * Fora do aplicativo (janela do navegador durante o desenvolvimento) o comando
+ * não existe, então a aba nem aparece.
+ */
+function DesktopLibrary() {
+  const [attempt, setAttempt] = useState(0);
+  // Mesmo padrão do catálogo: o resultado guarda a tentativa que o produziu.
+  // Assim não há `setState` síncrono no efeito — só a resposta da promessa, que
+  // é o que o lint de hooks exige e o que evita um render extra a cada clique.
+  const [entry, setEntry] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    invoke("desktop_library")
+      .then((payload) => {
+        if (cancelled) return;
+        // Formato inesperado vira lista vazia em vez de tela quebrada: o mesmo
+        // cuidado do catálogo, aqui sem poder distinguir os dois tipos.
+        const games = Array.isArray(payload?.games) ? payload.games : [];
+        const courses = Array.isArray(payload?.courses) ? payload.courses : [];
+        setEntry({ attempt, games, courses });
+      })
+      .catch((message) => {
+        if (cancelled) return;
+        setEntry({
+          attempt,
+          error: typeof message === "string" && message ? message : "Não foi possível carregar sua biblioteca.",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  const result = entry?.attempt === attempt ? entry : null;
+  const empty = result?.games?.length === 0 && result?.courses?.length === 0;
+
+  return (
+    <section aria-labelledby="library-heading">
+      <div className="toolbar">
+        <h1 id="library-heading">Biblioteca</h1>
+        <button type="button" disabled={!result || result.error} onClick={() => setAttempt(attempt + 1)}>
+          Atualizar
+        </button>
+      </div>
+      {!result && <p role="status">Carregando biblioteca…</p>}
+      {result?.error && (
+        <div role="alert">
+          <p>{result.error}</p>
+          <button type="button" onClick={() => setAttempt(attempt + 1)}>
+            Tentar novamente
+          </button>
+        </div>
+      )}
+      {empty && <p role="status">Sua biblioteca está vazia. Siga um jogo ou inscreva-se num curso em jogos.social.br.</p>}
+      {result?.games?.length > 0 && (
+        <section aria-label="Jogos que você segue">
+          <p className="group-label">Jogos que você segue</p>
+          <div className="grid">
+            {result.games.map((item) => (
+              <CatalogCard key={item.id} item={item} section="games" />
+            ))}
+          </div>
+        </section>
+      )}
+      {result?.courses?.length > 0 && (
+        <section aria-label="Cursos em que você se inscreveu">
+          <p className="group-label">Cursos em que você se inscreveu</p>
+          <div className="grid">
+            {result.courses.map((item) => (
+              <CourseCard key={item.id} course={item} />
+            ))}
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}
+
 function DesktopAccount() {
   const [account, setAccount] = useState(null);
   // `account` nulo não quer dizer "fora da conta": na abertura a janela ainda não
@@ -140,6 +249,9 @@ function App() {
   const current = result?.key === requestKey ? result : null;
 
   useEffect(() => {
+    // A biblioteca não é catálogo: ela carrega pelo Rust, com o token do cofre,
+    // e tem o próprio estado de carregamento.
+    if (section === "library") return;
     const request = new AbortController();
     loadCatalog(section, page, search, request.signal)
       .then((items) => {
@@ -156,7 +268,7 @@ function App() {
     <main>
       <header>
         <div className="brand">Jogos Social</div>
-        <nav aria-label="Catálogo">
+        <nav aria-label="Seções">
           {Object.entries(sections).map(([id, title]) => (
             <button
               key={id}
@@ -169,58 +281,67 @@ function App() {
               {title}
             </button>
           ))}
+          {isTauri() && (
+            <button aria-pressed={section === "library"} onClick={() => setSection("library")}>
+              Biblioteca
+            </button>
+          )}
         </nav>
         {isTauri() && <DesktopAccount />}
       </header>
-      <section aria-labelledby="catalog-heading">
-        <div className="toolbar">
-          <h1 id="catalog-heading">{sections[section]}</h1>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              setSearch(draft.trim());
-              setPage(1);
-            }}
-          >
-            <input
-              aria-label="Buscar no catálogo"
-              placeholder="Buscar no catálogo"
-              value={draft}
-              maxLength={120}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button type="submit">Buscar</button>
-          </form>
-        </div>
-        {!current && <p role="status">Carregando catálogo…</p>}
-        {current?.error && (
-          <div role="alert">
-            <p>Não foi possível carregar o catálogo.</p>
-            <button onClick={() => setAttempt(attempt + 1)}>Tentar novamente</button>
+      {section === "library" ? (
+        <DesktopLibrary />
+      ) : (
+        <section aria-labelledby="catalog-heading">
+          <div className="toolbar">
+            <h1 id="catalog-heading">{sections[section]}</h1>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSearch(draft.trim());
+                setPage(1);
+              }}
+            >
+              <input
+                aria-label="Buscar no catálogo"
+                placeholder="Buscar no catálogo"
+                value={draft}
+                maxLength={120}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <button type="submit">Buscar</button>
+            </form>
           </div>
-        )}
-        {current?.items && (
-          <>
-            {current.items.length === 0 && <p role="status">Nenhum resultado nesta página.</p>}
-            <div className="grid">
-              {current.items.map((item) => (
-                <CatalogCard key={item.id} item={item} section={section} />
-              ))}
+          {!current && <p role="status">Carregando catálogo…</p>}
+          {current?.error && (
+            <div role="alert">
+              <p>Não foi possível carregar o catálogo.</p>
+              <button onClick={() => setAttempt(attempt + 1)}>Tentar novamente</button>
             </div>
-            {(page > 1 || current.items.length === pageSize) && (
-              <nav className="pagination" aria-label="Páginas do catálogo">
-                <button disabled={page === 1} onClick={() => setPage(page - 1)}>
-                  Anterior
-                </button>
-                <span>Página {page}</span>
-                <button disabled={current.items.length < pageSize} onClick={() => setPage(page + 1)}>
-                  Próxima
-                </button>
-              </nav>
-            )}
-          </>
-        )}
-      </section>
+          )}
+          {current?.items && (
+            <>
+              {current.items.length === 0 && <p role="status">Nenhum resultado nesta página.</p>}
+              <div className="grid">
+                {current.items.map((item) => (
+                  <CatalogCard key={item.id} item={item} section={section} />
+                ))}
+              </div>
+              {(page > 1 || current.items.length === pageSize) && (
+                <nav className="pagination" aria-label="Páginas do catálogo">
+                  <button disabled={page === 1} onClick={() => setPage(page - 1)}>
+                    Anterior
+                  </button>
+                  <span>Página {page}</span>
+                  <button disabled={current.items.length < pageSize} onClick={() => setPage(page + 1)}>
+                    Próxima
+                  </button>
+                </nav>
+              )}
+            </>
+          )}
+        </section>
+      )}
     </main>
   );
 }

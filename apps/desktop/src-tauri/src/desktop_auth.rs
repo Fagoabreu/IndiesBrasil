@@ -16,6 +16,8 @@ use tokio::{
 
 const API_PATH: &str = "/api/v1/desktop/session";
 const REFRESH_PATH: &str = "/api/v1/desktop/refresh";
+/// Biblioteca do aplicativo: jogos seguidos e cursos inscritos.
+const LIBRARY_PATH: &str = "/api/v1/desktop/library";
 const PRODUCTION_ORIGIN: &str = "https://jogos.social.br";
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:3000";
 const NETWORK_ERROR: &str = "Não foi possível conectar à conta. Tente novamente.";
@@ -446,15 +448,15 @@ async fn confirm_account(
                 forget_credentials(session, &current).await;
                 return Ok(None);
             };
+            // Antes da próxima chamada, pelo mesmo motivo de `authorized_get`: o
+            // refresh antigo já foi gasto no servidor.
+            replace_credentials(session, &current, renewed.clone()).await;
             match fetch_account(client, &renewed.access_token).await? {
-                AccountState::Active(account) => {
-                    replace_credentials(session, &current, renewed).await;
-                    Ok(Some(account))
-                }
+                AccountState::Active(account) => Ok(Some(account)),
                 // Renovou e a conta mesmo assim não entra (bloqueada entre uma
                 // coisa e outra): o par novo também não serve para nada.
                 _ => {
-                    forget_credentials(session, &current).await;
+                    forget_credentials(session, &renewed).await;
                     Ok(None)
                 }
             }
@@ -616,11 +618,92 @@ pub async fn desktop_logout(
     Ok(())
 }
 
+/// `GET` autenticado que devolve `None` quando o servidor recusa o token.
+///
+/// `401` vira valor em vez de erro porque é o sinal de "vale renovar" — tratar
+/// como falha faria a tela mostrar erro de conexão a cada hora, que é justamente
+/// o intervalo em que o token de acesso vence.
+async fn get_json(
+    client: &Client,
+    path: &str,
+    token: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    let res = client
+        .get(format!("{}{path}", origin()))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| NETWORK_ERROR)?;
+    if res.status() == StatusCode::UNAUTHORIZED {
+        return Ok(None);
+    }
+    let value = res
+        .error_for_status()
+        .map_err(|_| "Não foi possível carregar a biblioteca.".to_string())?
+        .json()
+        .await
+        .map_err(|_| "Não foi possível carregar a biblioteca.".to_string())?;
+    Ok(Some(value))
+}
+
+/// Leitura autenticada do aplicativo, renovando o par no máximo uma vez.
+///
+/// Sem isto as telas que leem dados dependeriam de o token de acesso estar
+/// fresco. Ele vive uma hora e é o mesmo caminho de `confirm_account`, com uma
+/// diferença que importa: aqui **não** se apaga o par só porque a primeira
+/// chamada levou `401` — primeiro se tenta renovar, e só o `renew` decide se a
+/// sessão acabou de verdade.
+pub(crate) async fn authorized_get(
+    client: &Client,
+    session: &DesktopSession,
+    path: &str,
+) -> Result<serde_json::Value, String> {
+    let Some(current) = load_credentials(session).await else {
+        return Err("Entre no aplicativo para continuar.".into());
+    };
+
+    if let Some(value) = get_json(client, path, &current.access_token).await? {
+        return Ok(value);
+    }
+
+    // Recusado: ou o token de acesso venceu, ou a sessão morreu (8 horas, logout
+    // em outro lugar, troca de senha). Só o `renew` distingue os dois casos.
+    let Some(renewed) = renew(client, &current.refresh_token).await? else {
+        forget_credentials(session, &current).await;
+        return Err("Sua sessão terminou. Entre novamente.".into());
+    };
+
+    // Guardar já, antes da segunda chamada: o servidor trocou o par e considera o
+    // refresh antigo gasto. Se a leitura seguinte falhasse por rede e o par novo
+    // ficasse só em memória, o próximo arranque apresentaria o token gasto e
+    // pediria login com a sessão ainda válida.
+    replace_credentials(session, &current, renewed.clone()).await;
+
+    match get_json(client, path, &renewed.access_token).await? {
+        Some(value) => Ok(value),
+        // Renovou e o servidor recusou de novo: o par novo também não vale, e
+        // guardá-lo só faria o aplicativo tentar a cada abertura.
+        None => {
+            forget_credentials(session, &renewed).await;
+            Err("Sua sessão terminou. Entre novamente.".into())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn desktop_library(
+    client: State<'_, Client>,
+    session: State<'_, DesktopSession>,
+) -> Result<serde_json::Value, String> {
+    authorized_get(&client, &session, LIBRARY_PATH).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        callback_code, clamp_device_name, device_name, resolve_origin, Credentials, DEVICE_NAME,
-        DEVICE_NAME_MAX_LEN, LOCAL_ORIGIN, PRODUCTION_ORIGIN,
+        callback_code, clamp_device_name, device_name, origin, resolve_origin, Credentials,
+        API_PATH, DEVICE_NAME, DEVICE_NAME_MAX_LEN, LIBRARY_PATH, LOCAL_ORIGIN, PRODUCTION_ORIGIN,
+        REFRESH_PATH,
     };
 
     #[test]
@@ -654,6 +737,20 @@ mod tests {
             clamp_device_name("  pc-do-escritorio  "),
             "pc-do-escritorio"
         );
+    }
+
+    #[test]
+    fn api_paths_join_the_origin_with_a_single_slash() {
+        // Toda chamada monta o endereço com `format!("{}{path}", origin())`. Se
+        // `origin()` terminasse com `/` ou um caminho não começasse com `/`, a
+        // chamada viraria 404 e a tela diria "não foi possível carregar" — sem
+        // nenhuma pista de que o problema é uma barra.
+        assert!(!origin().ends_with('/'));
+        for path in [API_PATH, REFRESH_PATH, LIBRARY_PATH] {
+            assert!(path.starts_with("/api/v1/"), "{path}");
+            assert!(!path.starts_with("//"), "{path}");
+            assert!(!path.contains('?'), "{path}");
+        }
     }
 
     #[test]

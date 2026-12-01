@@ -1,5 +1,6 @@
 import { createRouter } from "next-connect";
 import controller from "@/infra/controller";
+import { authenticateDesktop, getDesktopToken } from "@/infra/desktop-auth";
 import { UnauthorizedError, ValidationError } from "@/infra/errors";
 import session from "@/models/session";
 import rateLimit from "@/lib/rate-limit";
@@ -13,7 +14,7 @@ export default createRouter()
     return next();
   })
   .post(controller.rateLimitBy({ limiter: rateLimit.limiters.write }), exchange)
-  .get(authenticate, controller.canRequest("read:session"), read)
+  .get(authenticateDesktop, controller.canRequest("read:session"), read)
   .delete(revoke)
   .handler({
     ...controller.errorHandlers,
@@ -63,33 +64,6 @@ function parseDevice(device) {
   return { name: device.name, platform: device.platform };
 }
 
-function getToken(req) {
-  const token = /^Bearer ([a-f0-9]{96})$/i.exec(req.headers.authorization ?? "")?.[1];
-  if (!token) throw new UnauthorizedError({ message: "Entre no aplicativo para continuar." });
-  return token;
-}
-
-/**
- * Resolve a sessão do aplicativo a partir do `Authorization: Bearer`.
- *
- * `client: "desktop"` não é detalhe: é o que separa os dois tipos de sessão. Sem
- * ele, um token da web (ou um cookie vazado) autenticaria o aplicativo — e a
- * sessão do aplicativo, que vive 8 horas e fica fora do navegador, autenticaria
- * a web.
- *
- * A permissão não é checada aqui: `controller.canRequest("read:session")` vem no
- * encadeamento da rota, como em todas as outras. Antes essa checagem era chamada
- * à mão dentro do handler, o que a tornava invisível para quem lê a rota e
- * impedia o roteador de aplicá-la a futuras rotas do mesmo recurso.
- */
-async function authenticate(req, res, next) {
-  const desktopSession = await controller.injectAuthenticatedUser(req, getToken(req), "desktop");
-  // `undefined` quando a conta está bloqueada: `injectAuthenticatedUser` injeta o
-  // visitante anônimo, e uma sessão de aplicativo sem usuário não é sessão.
-  if (!desktopSession) throw new UnauthorizedError({ message: "A sessão do aplicativo foi encerrada." });
-  return next();
-}
-
 /**
  * `GET /api/v1/desktop/session` — "quem está logado neste aplicativo".
  *
@@ -101,11 +75,11 @@ async function authenticate(req, res, next) {
  */
 async function read(req, res) {
   const { id, username } = req.context.user;
-  await session.touchDesktopDevice(getToken(req));
+  await session.touchDesktopDevice(getDesktopToken(req));
   return res.status(200).json({ id, username });
 }
 
 async function revoke(req, res) {
-  await session.revokeDesktopSession(getToken(req));
+  await session.revokeDesktopSession(getDesktopToken(req));
   return res.status(204).end();
 }

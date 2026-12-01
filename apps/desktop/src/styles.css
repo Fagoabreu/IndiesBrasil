@@ -120,3 +120,18 @@ p {
 .account [role="alert"] {
   color: #ffb9bd;
 }
+
+[role="alert"] p {
+  color: #ffb9bd;
+}
+
+.group-label {
+  margin: 2rem 0 0;
+  font-weight: 700;
+  color: #d8c5ff;
+}
+
+.note {
+  color: #8f8fa6;
+  font-size: 0.9rem;
+}
