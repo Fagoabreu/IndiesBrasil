@@ -1,4 +1,10 @@
-import { DESKTOP_AUTHORIZATION_PATH, desktopAuthorizationPath, desktopReturnPath, parseDesktopRequest } from "@/lib/desktop-authorization";
+import {
+  DESKTOP_AUTHORIZATION_PATH,
+  desktopAuthorizationPath,
+  desktopFailurePath,
+  desktopReturnPath,
+  parseDesktopRequest,
+} from "@/lib/desktop-authorization";
 
 /**
  * A validação do pedido de login desktop é a fronteira entre "o aplicativo pediu"
@@ -53,6 +59,37 @@ describe("desktopAuthorizationPath", () => {
     expect(path.startsWith(`${DESKTOP_AUTHORIZATION_PATH}?`)).toBe(true);
     const parsed = new URL(path, "http://localhost");
     expect(Object.fromEntries(parsed.searchParams)).toEqual(validRequest);
+  });
+});
+
+describe("desktopFailurePath", () => {
+  // Este caminho é o `Location` de um `303` disparado pelo clique em
+  // "Autorizar aplicativo". Se ele perder um dos três parâmetros, a página não
+  // consegue reconstruir o formulário e o utilizador fica sem botão para tentar
+  // de novo — o mesmo beco sem saída que o JSON cru fazia, só que em HTML.
+  test("devolve o pedido inteiro para a página, mais o motivo", () => {
+    const path = desktopFailurePath(validRequest, "limite");
+
+    expect(path.startsWith(`${DESKTOP_AUTHORIZATION_PATH}?`)).toBe(true);
+    const parsed = new URL(path, "http://localhost");
+    expect(parseDesktopRequest(Object.fromEntries(parsed.searchParams))).toEqual(validRequest);
+    expect(parsed.searchParams.get("motivo")).toBe("limite");
+  });
+
+  test("sem motivo, devolve só o pedido", () => {
+    expect(new URL(desktopFailurePath(validRequest), "http://localhost").searchParams.get("motivo")).toBeNull();
+  });
+
+  test("com pedido inválido cai para a página sem query", () => {
+    expect(desktopFailurePath(null)).toBe(DESKTOP_AUTHORIZATION_PATH);
+    expect(desktopFailurePath(null, "limite")).toBe(`${DESKTOP_AUTHORIZATION_PATH}?motivo=limite`);
+  });
+
+  test("escapa o motivo em vez de deixá-lo abrir parâmetros novos", () => {
+    const parsed = new URL(desktopFailurePath(validRequest, "a&next=//evil.example"), "http://localhost");
+
+    expect(parsed.searchParams.get("next")).toBeNull();
+    expect(parsed.searchParams.get("motivo")).toBe("a&next=//evil.example");
   });
 });
 

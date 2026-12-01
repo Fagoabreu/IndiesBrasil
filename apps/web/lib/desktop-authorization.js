@@ -23,6 +23,32 @@ export function desktopAuthorizationPath(request) {
   return `${DESKTOP_AUTHORIZATION_PATH}?${new URLSearchParams(request)}`;
 }
 
+/**
+ * Motivos que a página de autorização sabe explicar.
+ *
+ * A lista é fechada de propósito: o valor viaja na URL (`?motivo=limite`) e a
+ * página traduz por um mapa fixo. Texto livre ali deixaria qualquer link —
+ * inclusive de fora do site — escrever uma mensagem em nome do servidor na tela
+ * em que a pessoa decide confiar no aplicativo.
+ */
+export const DESKTOP_FAILURE_RATE_LIMITED = "limite";
+
+/**
+ * Para onde o navegador volta quando o clique no formulário não autoriza.
+ *
+ * Sem isso, o `POST` do `<form method="post">` de `/desktop/autorizar` terminava
+ * em JSON cru na janela (`{"name":"TooManyRequestsError",…}`) enquanto o
+ * aplicativo continuava esperando um callback que nunca chegaria. Com os três
+ * parâmetros de volta a página reconstrói o pedido e o botão continua ali para
+ * a próxima tentativa; sem eles (formato inválido), ela responde `400` com a
+ * instrução de recomeçar no aplicativo.
+ */
+export function desktopFailurePath(request, motive) {
+  const path = request ? desktopAuthorizationPath(request) : DESKTOP_AUTHORIZATION_PATH;
+  if (!motive) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}motivo=${encodeURIComponent(motive)}`;
+}
+
 export function desktopReturnPath(value) {
   const prefix = `${DESKTOP_AUTHORIZATION_PATH}?`;
   if (typeof value !== "string" || !value.startsWith(prefix)) return "/";

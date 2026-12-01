@@ -717,11 +717,15 @@ pub async fn desktop_library(
 #[cfg(test)]
 mod tests {
     use super::{
-        callback_code, clamp_device_name, device_name, origin, resolve_origin, unexpected_status,
-        Credentials, API_PATH, DEVICE_NAME, DEVICE_NAME_MAX_LEN, LIBRARY_PATH, LOCAL_ORIGIN,
-        PRODUCTION_ORIGIN, REFRESH_PATH,
+        callback_code, clamp_device_name, device_name, origin, receive_code, resolve_origin,
+        unexpected_status, Credentials, API_PATH, DEVICE_NAME, DEVICE_NAME_MAX_LEN, LIBRARY_PATH,
+        LOCAL_ORIGIN, PRODUCTION_ORIGIN, REFRESH_PATH,
     };
     use reqwest::StatusCode;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream},
+    };
 
     #[test]
     fn a_rate_limit_is_not_reported_as_an_expired_session() {
@@ -799,6 +803,61 @@ mod tests {
         let restored: Credentials = serde_json::from_str(&payload).unwrap();
         assert_eq!(restored.access_token, credentials.access_token);
         assert_eq!(restored.refresh_token, credentials.refresh_token);
+    }
+
+    /// O caminho que o navegador percorre de facto, com socket e `accept` reais.
+    ///
+    /// O teste abaixo usa a versão mínima do pedido (linha de pedido + `Host`),
+    /// então qualquer header que o navegador acrescente ficava por provar. Se
+    /// este caminho quebrar, o clique em "Autorizar aplicativo" mostraria
+    /// "solicitação inválida" no navegador enquanto o aplicativo continua
+    /// esperando — o pior sintoma possível, porque nenhum dos dois lados diz o
+    /// que falhou.
+    #[test]
+    fn a_real_browser_request_completes_the_callback() {
+        let state = "S".repeat(43);
+        let code = "B".repeat(43);
+
+        let received = tauri::async_runtime::block_on(async {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let host = listener.local_addr().unwrap().to_string();
+
+            let listener_state = state.clone();
+            let listener_host = host.clone();
+            let accepted = tauri::async_runtime::spawn(async move {
+                receive_code(listener, &listener_state, &listener_host).await
+            });
+
+            let request = format!(
+                "GET /callback?code={code}&state={state} HTTP/1.1\r\n\
+                 Host: {host}\r\n\
+                 Connection: keep-alive\r\n\
+                 Cache-Control: max-age=0\r\n\
+                 Upgrade-Insecure-Requests: 1\r\n\
+                 User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36\r\n\
+                 Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8\r\n\
+                 Sec-Fetch-Site: cross-site\r\n\
+                 Sec-Fetch-Mode: navigate\r\n\
+                 Sec-Fetch-User: ?1\r\n\
+                 Sec-Fetch-Dest: document\r\n\
+                 sec-ch-ua: \"Chromium\";v=\"142\", \"Not_A Brand\";v=\"99\"\r\n\
+                 sec-ch-ua-mobile: ?0\r\n\
+                 sec-ch-ua-platform: \"Windows\"\r\n\
+                 Accept-Encoding: gzip, deflate, br, zstd\r\n\
+                 Accept-Language: pt-PT,pt;q=0.9,en;q=0.8\r\n\
+                 \r\n"
+            );
+
+            let mut socket = TcpStream::connect(&host).await.unwrap();
+            socket.write_all(request.as_bytes()).await.unwrap();
+            let mut reply = String::new();
+            socket.read_to_string(&mut reply).await.unwrap();
+
+            assert!(reply.starts_with("HTTP/1.1 200 OK"), "{reply}");
+            accepted.await.unwrap().unwrap()
+        });
+
+        assert_eq!(received, code);
     }
 
     #[test]
