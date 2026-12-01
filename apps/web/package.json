@@ -2,6 +2,9 @@
   "name": "@jogos-social/web",
   "version": "0.0.0",
   "private": true,
+  "engines": {
+    "node": "24"
+  },
   "scripts": {
     "dev": "npm run ffmpeg:sync && node scripts/next.cjs dev",
     "build": "npm run ffmpeg:sync && node scripts/next.cjs build",
