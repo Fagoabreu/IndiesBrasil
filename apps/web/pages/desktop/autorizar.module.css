@@ -52,3 +52,9 @@
 .text {
   margin: 0 0 20px;
 }
+
+/* Aviso de tentativa recusada: fica logo acima do botão para a pessoa ligar o
+ * recado ao clique que acabou de fazer. */
+.notice {
+  margin-bottom: 20px;
+}

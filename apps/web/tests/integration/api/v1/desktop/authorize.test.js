@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { createPrivilegedUser } from "tests/helpers/testUtils";
 import database from "infra/database";
 import webserver from "@/infra/webserver";
+import rateLimit from "@/lib/rate-limit";
+import { DESKTOP_AUTHORIZATION_PATH } from "@/lib/desktop-authorization";
 
 /**
  * `POST /api/v1/desktop/authorize` — o passo em que o **navegador** da pessoa
@@ -123,6 +125,85 @@ describe("POST /api/v1/desktop/authorize", () => {
         action: "Ajuste os dados enviados e tente novamente.",
         status_code: 400,
       });
+    });
+  });
+
+  /**
+   * O caminho que a pessoa realmente percorre: o `<form method="post">` da
+   * página de autorização. Ele não fala JSON — manda
+   * `application/x-www-form-urlencoded` e pede HTML no `Accept` —, e é o único
+   * ponto em que o `req.body` vem do body parser de formulário do Next. Sem
+   * estes testes, uma quebra no parse do formulário ou uma resposta de erro em
+   * JSON cru passariam despercebidas: o aplicativo só sabe dizer que não entrou.
+   */
+  describe("Formulário do navegador", () => {
+    function submit(body, { sessionToken, forwardedFor } = {}) {
+      const headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        Origin: webserver.origin,
+      };
+      if (sessionToken) headers.cookie = `session_id=${sessionToken}`;
+      if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor;
+
+      return fetch(AUTHORIZE_URL, {
+        method: "POST",
+        headers,
+        body: new URLSearchParams(body).toString(),
+        redirect: "manual",
+      });
+    }
+
+    test("autoriza e devolve o `code` no loopback", async () => {
+      const { sessionToken } = await createPrivilegedUser([], { email: "desktop.formulario@gmail.com" });
+      const request = desktopRequest();
+
+      const response = await submit(request, { sessionToken });
+
+      expect(response.status).toBe(303);
+      const location = new URL(response.headers.get("location"));
+      expect(`${location.origin}${location.pathname}`).toBe(request.redirect_uri);
+      expect(location.searchParams.get("state")).toBe(request.state);
+      expect(location.searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    });
+
+    test("sem sessão, volta para a página em vez de mostrar JSON", async () => {
+      const request = desktopRequest();
+
+      const response = await submit(request);
+
+      expect(response.status).toBe(303);
+      const location = new URL(response.headers.get("location"), webserver.origin);
+      expect(location.pathname).toBe(DESKTOP_AUTHORIZATION_PATH);
+      // O pedido volta inteiro: é com esses três campos que a página remonta o
+      // formulário para a próxima tentativa.
+      expect(location.searchParams.get("state")).toBe(request.state);
+      expect(location.searchParams.get("motivo")).toBeNull();
+    });
+
+    test("pedido inválido volta para a página sem parâmetros", async () => {
+      const response = await submit({ redirect_uri: "https://evil.example/callback" });
+
+      expect(response.status).toBe(303);
+      expect(new URL(response.headers.get("location"), webserver.origin).pathname).toBe(DESKTOP_AUTHORIZATION_PATH);
+    });
+
+    test("excesso de tentativas volta com o motivo `limite`", async () => {
+      // `X-Forwarded-For` é o que decide o IP do limiter (`getClientIp` lê a
+      // última entrada). Um endereço de documentação (RFC 5737) isola este teste
+      // do resto da suíte, que fala por loopback — e loopback nunca é limitado.
+      const forwardedFor = "203.0.113.7";
+      let response;
+      let motive = null;
+
+      for (let attempt = 1; attempt <= rateLimit.limiters.desktop.max + 1; attempt += 1) {
+        response = await submit(desktopRequest(), { forwardedFor });
+        motive = new URL(response.headers.get("location"), webserver.origin).searchParams.get("motivo");
+        if (motive) break;
+      }
+
+      expect(response.status).toBe(303);
+      expect(motive).toBe("limite");
     });
   });
 
