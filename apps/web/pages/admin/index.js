@@ -23,6 +23,9 @@ export default function AdminPage() {
           <Link href="/admin/services">Serviços</Link>
         </li>
         <li>
+          <Link href="/admin/verificacoes">Verificações</Link>
+        </li>
+        <li>
           <Link href="/admin/users">Excluir conta</Link>
         </li>
       </ul>

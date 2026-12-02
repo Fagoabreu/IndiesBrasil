@@ -30,6 +30,7 @@ import AiUsageModal from "@/components/AiUsageModal";
 import InviteMemberField from "@/components/Studio/InviteMemberField";
 import AssetEditor from "@/components/Studio/AssetEditor/AssetEditor";
 import StudioServicesEditor from "@/components/Studio/StudioServicesEditor/StudioServicesEditor";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { normalizeMemberQuery } from "@/context/dataHooks/UseUserSuggest";
 import { MAX_GAME_GENRES, normalizeSelection } from "@/lib/gameGenres";
 import { MAX_GAME_TAGS, parseTagInput } from "@/lib/gameTags";
@@ -37,6 +38,7 @@ import GenreSuggest from "@/components/Studio/GenreSuggest/GenreSuggest";
 import { PageShell } from "@/components/ui/organisms";
 import styles from "./configuracoes.module.css";
 import { SITE_NAME } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 
 const PLATFORM_OPTIONS = [
   ["windows", "Windows"],
@@ -166,6 +168,9 @@ const STUDIO_TABS = [
 
 const STUDIO_TAB_IDS = STUDIO_TABS.map((tab) => tab.id);
 
+/** "29 de novembro de 2026" — datas do selo, no formato que a ficha usa. */
+const LONG_DATE = { day: "2-digit", month: "long", year: "numeric" };
+
 function addrToForm(addr) {
   if (!addr) return EMPTY_ADDRESS;
   return {
@@ -196,6 +201,13 @@ export default function ConfiguracoesPage() {
   const [history, setHistory] = useState("");
   const [cnpj, setCnpj] = useState("");
   const [foundedAt, setFoundedAt] = useState("");
+
+  // Selo "CNPJ conferido": pedido e estado da conferência. Separado dos campos
+  // do formulário porque não é um campo — é o resultado de uma decisão da
+  // administração sobre o CNPJ já cadastrado.
+  const [cnpjVerification, setCnpjVerification] = useState(null);
+  const [requestingSeal, setRequestingSeal] = useState(false);
+  const [sealMsg, setSealMsg] = useState({ type: null, text: "" });
 
   // Endereço
   const [hasAddress, setHasAddress] = useState(false);
@@ -390,6 +402,56 @@ export default function ConfiguracoesPage() {
     }
   }, [slug, router]);
 
+  /**
+   * Estado do selo "CNPJ conferido".
+   *
+   * Carregado à parte de `fetchStudio`: a rota exige administrar o estúdio, e um
+   * 403 aqui não pode derrubar o formulário inteiro (é o que aconteceria se a
+   * falha subisse pelo `fetchStudio`, que redireciona em erro).
+   */
+  const fetchCnpjVerification = useCallback(async () => {
+    if (!slug) return;
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setCnpjVerification(data.cnpj ?? null);
+      }
+    } catch {
+      // Sem estado carregado a seção mostra "ainda não solicitado" — que é o
+      // certo para quem nunca pediu e não bloqueia nada do formulário.
+    }
+  }, [slug]);
+
+  /**
+   * Pede a conferência do CNPJ.
+   *
+   * A tela não decide se o pedido é válido (CNPJ válido, endereço, contato): a
+   * API responde 400 dizendo o que falta, e a mensagem é exibida como veio —
+   * duplicar a regra aqui faria as duas divergirem.
+   */
+  async function requestCnpjSeal() {
+    setSealMsg({ type: null, text: "" });
+    setRequestingSeal(true);
+
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, { method: "POST", credentials: "include" });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.message || "Não foi possível solicitar a conferência.");
+
+      setCnpjVerification(data.cnpj ?? null);
+      setSealMsg({
+        type: "success",
+        text: "Pedido enviado. A administração confere o CNPJ e a resposta chega pelas notificações do estúdio.",
+      });
+    } catch (err) {
+      setSealMsg({ type: "error", text: err.message });
+    } finally {
+      setRequestingSeal(false);
+    }
+  }
+
   async function fetchInvites() {
     if (!slug) return;
     try {
@@ -523,6 +585,7 @@ export default function ConfiguracoesPage() {
     // All sub-fetches
     const subFetches = () => {
       if (cancelled) return;
+      fetchCnpjVerification();
       fetch(`/api/v1/studios/${slug}/invitations`, { credentials: "include" })
         .then(
           (r) =>
@@ -585,7 +648,7 @@ export default function ConfiguracoesPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug, router, fetchStudio]);
+  }, [slug, router, fetchStudio, fetchCnpjVerification]);
 
   function handleAddressChange(field, value) {
     setAddress((prev) => ({ ...prev, [field]: value }));
@@ -1675,6 +1738,58 @@ export default function ConfiguracoesPage() {
                     />
                   </div>
                 </div>
+              </section>
+
+              {/* Selo do estúdio */}
+              <section className={styles.section}>
+                <h2 className={styles.sectionTitle}>Selo do estúdio</h2>
+
+                {sealMsg.text && <StatusMessageComponent type={sealMsg.type} message={sealMsg.text} />}
+
+                <p className={styles.fieldHint}>
+                  O selo <strong>CNPJ conferido</strong> significa que a administração conferiu este número na base pública da Receita. Não é um
+                  atestado de qualidade nem prova que o estúdio é o titular do CNPJ: responde apenas &ldquo;este número existe e foi conferido&rdquo;.
+                </p>
+
+                {cnpjVerification?.is_active ? (
+                  <p className={styles.sealStatus}>
+                    <VerificationBadge kind="cnpj" size={16} showLabel />
+                    <span className={styles.sealMeta}>
+                      conferido em {formatDateBR(cnpjVerification.reviewed_at, LONG_DATE)}
+                      {cnpjVerification.expires_at && ` · vale até ${formatDateBR(cnpjVerification.expires_at, LONG_DATE)}`}
+                    </span>
+                  </p>
+                ) : cnpjVerification?.status === "pending" ? (
+                  <p className={styles.sealStatus}>
+                    Pedido enviado em {formatDateBR(cnpjVerification.requested_at, LONG_DATE)} · aguardando conferência da administração.
+                  </p>
+                ) : (
+                  <>
+                    {cnpjVerification?.status === "rejected" && (
+                      <p className={styles.sealStatus}>
+                        Conferência não aprovada
+                        {cnpjVerification.review_note ? `: ${cnpjVerification.review_note}` : "."}
+                      </p>
+                    )}
+
+                    {/* Aprovado mas inativo = o CNPJ atual não é o que foi
+                        conferido (o estúdio trocou o número, ou o prazo venceu).
+                        Dizer isso evita o "tinha o selo e sumiu" sem explicação. */}
+                    {cnpjVerification?.status === "approved" && !cnpjVerification.is_active && (
+                      <p className={styles.sealStatus}>
+                        O CNPJ atual não é o que foi conferido (o número mudou ou o prazo venceu). Solicite a conferência de novo.
+                      </p>
+                    )}
+
+                    <button type="button" className={styles.btnSave} onClick={requestCnpjSeal} disabled={requestingSeal}>
+                      {requestingSeal ? <Spinner size="small" /> : "Solicitar conferência do CNPJ"}
+                    </button>
+
+                    <p className={styles.fieldHint}>
+                      Para o pedido ser aceito o estúdio precisa de CNPJ válido, endereço completo e ao menos um contato cadastrado.
+                    </p>
+                  </>
+                )}
               </section>
 
               {/* Descrição */}

@@ -640,6 +640,22 @@ Imagem estatica (nao vem de upload): a arte do site sao DOIS arquivos com o MESM
 - **Sidebar**: grupo "Servicos" com "Procurar servicos" (`/servicos`) e "Oferecer servicos" (destino vindo de `resolveStudioEntry({ tab: "services" })` — nunca uma escada de `if` propria).
 - Testes: `tests/unit/lib/serviceGroups.test.js`, `tests/integration/api/v1/services/`, `tests/integration/api/v1/studios/[slug]/services/`, `tests/integration/api/v1/service-suggestions/` e `tests/unit/lib/studioEntry.test.js`.
 
+## Selo CNPJ conferido (`verifications`)
+
+- **Selo e prova, nao booleano.** `verifications` (`target_type` + `target_id`, `kind`, `status`, `evidence`, `reviewed_by/at`, `review_note`, `expires_at`), `UNIQUE (target_type, target_id, kind)`. Reprovar/repedir **atualiza a linha**; uma coluna `cnpj_verified` em `organizations` nao diria quem conferiu, quando, com que base — e divergiria da tabela na primeira revogacao feita so num dos lugares.
+- **Nome do selo e a decisao de produto**: **"CNPJ conferido"**, nunca "empresa verificada". O que a conferencia prova e que o numero existe e esta ativo na base publica da Receita, nao que o estudio seja o titular dele. Rotulos em `lib/verification.js` (`VERIFICATION_KIND_LABELS`, `VERIFICATION_STATUS_LABELS`, `normalizeCnpj`, `formatCnpj`).
+- **Estado derivado na leitura**: `status = 'approved' AND (expires_at IS NULL OR expires_at > now()) AND evidence = <CNPJ atual do estudio>`. E o ultimo termo que faz o selo cair sozinho quando o estudio troca o numero. `CNPJ_VERIFIED_SQL` em `models/organization.js` e usado por `findAll` e `findBySlug`, entao a ficha, o press kit e o card recebem `cnpj_verified` sem consulta extra.
+- **Criterio reusa a elegibilidade da loja**: `isStoreEligible` virou `findStoreEligibilityGaps(org)` (lista o que falta, em linguagem de tela) + `isStoreEligible` booleano. O 400 do pedido diz **o que falta** ("Para o selo falta: endereco completo..."). Duas definicoes de "estudio levado a serio" divergiriam na primeira mudanca.
+- **Reusa `update:studio`** (nao ha feature nova): pedir o selo e edicao do estudio por quem o administra, como contatos e servicos. Se algum dia virar acao de membro comum, aí sim entra no checklist de feature (3 registros + 4 arrays de teste).
+- **Pedido idempotente**: mesmo CNPJ e `pending` devolve o pedido existente; `approved` ativo responde 400 ("ja esta conferido"). Troca de CNPJ ou recusa anterior reabre o mesmo registro via `ON CONFLICT`.
+- **`note` obrigatoria** em aprovar, recusar e revogar (minimo 3 caracteres): e o registro que explica a decisao quando alguem contesta o selo. Aprovar **reconfere** o CNPJ atual — se mudou depois do pedido, 400 pedindo nova solicitacao.
+- **Prazo de 12 meses** (`CNPJ_SEAL_TTL`): forca a reconferencia periodica; sem prazo, CNPJ que muda de dono continuaria conferido para sempre.
+- **Exposicao e allowlist**: `GET /api/v1/studios/[slug]` devolve so `cnpj_verified`; o estado interno (status, datas, nota) fica em `GET/POST /api/v1/studios/[slug]/verification` (administradores do estudio) e `GET/PATCH /api/v1/verifications` (`read:admin`).
+- **Notificacao**: `createOrgNotification({ type: "studio_verification", recipient_role: "admin" })`. O valor do enum `notification_type` entra na migration `1794600000000` (com `noTransaction`, como `studio_invitation`) — sem ela o `INSERT` responde 503 **depois** de a decisao estar gravada. Titulo/mensagem no cliente (`CLIENT_NOTIF_DEFS`).
+- **Orfaos**: `target_id` nao tem FK (polimorfica); `deleteWithWorks` (estudio) e a exclusao de conta apagam as linhas na mesma transacao, como ja fazem com `reports`.
+- **Tela**: selo ao lado do nome (icone inline, texto so para leitor de tela) na ficha, no press kit e no `StudioCard`; pedido e estado na secao **"Selo do estudio"** da aba Perfil de `/configuracoes`; fila e revogacao em `/admin/verificacoes`.
+- Testes: `tests/unit/lib/verification.test.js`, `tests/unit/components/verificationBadge.test.js`, `tests/integration/api/v1/studios/[slug]/verification.test.js` e `tests/integration/api/v1/verifications/index.test.js`.
+
 ## Profissoes (catalogo + sugestoes)
 
 - **Eram enum, viraram dados.** `portfolio_roles.name` era `developer_role` e o seed inseriu todos os valores do tipo na tabela — resultado: `POST /api/v1/professions` colidia com a primary key e respondia **500 sempre**, entao a tela de admin nunca cadastrou nada (e o teste de integracao documentava o defeito em vez de corrigi-lo). A migration `1793750400000` converteu para `varchar(80)`.

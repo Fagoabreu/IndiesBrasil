@@ -29,6 +29,12 @@ const CLIENT_NOTIF_DEFS = {
     title: "Pedido atualizado",
     message: "O status de um pedido foi atualizado na loja %orgSlug.",
   },
+  // Selo de verificação. O texto não promete "empresa confiável": o que a
+  // plataforma conferiu foi o CNPJ contra a base pública.
+  studio_verification: {
+    title: "Selo do estúdio",
+    message: "A administração revisou a conferência de CNPJ do estúdio %orgSlug.",
+  },
   // Mensagem direta. Se o remetente for um estúdio (`org_slug` preenchido), a
   // mensagem diz isso — a autoria é do estúdio, embora o humano esteja gravado.
   new_message: {

@@ -30,6 +30,22 @@ O objetivo da verificação não é "ter selo". É reduzir esses quatro riscos a
 
 ---
 
+## Estado da implementação (29/11/2026)
+
+O selo de **CNPJ conferido** está no ar: tabela `verifications` (migration `1794500000000`), pedido em `POST /api/v1/studios/[slug]/verification`, fila em `/admin/verificacoes`, revogação com motivo e prazo de 12 meses. O selo aparece na ficha do estúdio, no press kit e no card das listagens (`cnpj_verified`, derivado na leitura).
+
+Decisões tomadas na implementação:
+
+- **A feature é `update:studio`**, não uma feature nova: pedir o selo é uma edição do estúdio feita por quem o administra, como contatos e serviços. Uma feature nova aqui exigiria os três registros + quatro arrays de teste para conceder exatamente o mesmo direito.
+- **O critério reusa `findStoreEligibilityGaps`** (CNPJ válido + endereço + contato), extraído de `isStoreEligible`. Duas definições de "estúdio levado a sério" divergiriam na primeira mudança.
+- **O público vê só o booleano `cnpj_verified`**; a nota da moderação fica na rota do estúdio e na fila do admin.
+- **Prazo de 12 meses**: sem ele, um CNPJ que muda de dono continuaria conferido para sempre. Trocar o CNPJ no estúdio derruba o selo na hora, porque a prova é do número conferido.
+- **Aprovar reconfere** o CNPJ atual do estúdio: se o número mudou depois do pedido, a aprovação responde 400.
+
+O que fica para depois: **domínio verificado** (`TXT` + expiração + reconferência) e pessoa física (gov.br, nunca documento).
+
+---
+
 ## As três opções
 
 ### Opção A — Verificação de identidade (documento)

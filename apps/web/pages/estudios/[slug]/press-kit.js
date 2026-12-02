@@ -7,6 +7,7 @@ import styles from "./press-kit.module.css";
 import IconSvg from "@/components/IconSvg/IconSvg";
 import PrintBar from "@/components/PressKit/PrintBar";
 import PressKitButton from "@/components/PressKit/PressKitButton";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { SITE_URL } from "@/lib/seo";
 import { STAGE_LABELS, GAME_PLATFORM_LABELS, BOOK_TYPE_LABELS, videoEmbed } from "@/lib/productPressKit";
 import { formatDateBR } from "@/lib/dateFormat";
@@ -641,7 +642,15 @@ export default function PressKitPage() {
             />
           )}
           <div className={styles.pkHeaderText}>
-            <h1 className={styles.pkName}>{studio.name}</h1>
+            <h1 className={styles.pkName}>
+              {studio.name}
+              {studio.cnpj_verified && (
+                <>
+                  {" "}
+                  <VerificationBadge kind="cnpj" size={16} />
+                </>
+              )}
+            </h1>
             {studio.pitch && <p className={styles.pkPitch}>{studio.pitch}</p>}
           </div>
         </header>

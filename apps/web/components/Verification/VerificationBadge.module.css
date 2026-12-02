@@ -1,0 +1,34 @@
+/* Selo de verificação — ícone inline na linha de identidade.
+   Cor de sucesso porque o selo é uma afirmação positiva ("isto foi conferido"),
+   não uma ação; o texto alternativo acessível carrega o significado. */
+
+.seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+  color: var(--fgColor-success, #1a7f37);
+}
+
+.icon {
+  flex: none;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Texto só para leitor de tela: o ícone sozinho não é informação. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

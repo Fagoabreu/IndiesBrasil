@@ -33,6 +33,7 @@ import PostCardComponent from "@/components/PostCard/PostCardComponent";
 import ImageUploader from "@/components/ImageTools/ImageUploader/ImageUploader";
 import MessagesPanel from "@/components/Messages/MessagesPanel";
 import SendMessageButton from "@/components/Messages/SendMessageButton";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { formatPriceWithNote } from "@/lib/price";
 import { embedHostname, OG_CARD_SIZE, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { resolveOrgNotificationTitle, resolveOrgNotificationMessage, resolveOrgNotificationHref } from "@/lib/notifications";
@@ -755,7 +756,15 @@ export default function StudioPage({ initialStudio }) {
           <div className={styles.profileHeaderRow}>
             <div className={styles.profileContent}>
               <div className={styles.profileMeta}>
-                <h1 className={styles.studioName}>{studio.name}</h1>
+                <h1 className={styles.studioName}>
+                  {studio.name}
+                  {studio.cnpj_verified && (
+                    <>
+                      {" "}
+                      <VerificationBadge kind="cnpj" size={18} />
+                    </>
+                  )}
+                </h1>
                 {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
                 <div className={styles.metaRow}>
                   {studio.founded_at && <span className={styles.metaItem}>Fundado em {formatDateBR(studio.founded_at, LONG_DATE)}</span>}

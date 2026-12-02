@@ -5,6 +5,7 @@ import { Avatar } from "@primer/react";
 import { PeopleIcon } from "@primer/octicons-react";
 
 import { serviceChipLabel } from "@/lib/serviceGroups";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import cardStyles from "./cardBase.module.css";
 import styles from "./StudioCard.module.css";
 
@@ -41,7 +42,15 @@ export default function StudioCard({ studio }) {
             <Avatar src={studio.logo_url || "/images/studio.jpg"} size={48} alt={studio.name} className={styles.studioLogo} />
           </div>
 
-          <h2 className={styles.studioName}>{studio.name}</h2>
+          <h2 className={styles.studioName}>
+            {studio.name}
+            {studio.cnpj_verified && (
+              <>
+                {" "}
+                <VerificationBadge kind="cnpj" />
+              </>
+            )}
+          </h2>
           {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
 
           {visibleServices.length > 0 && (
@@ -81,6 +90,7 @@ StudioCard.propTypes = {
     banner_url: PropTypes.string,
     member_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     follower_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    cnpj_verified: PropTypes.bool,
     services: PropTypes.arrayOf(
       PropTypes.shape({
         slug: PropTypes.string,

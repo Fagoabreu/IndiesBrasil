@@ -184,6 +184,22 @@
   font-style: italic;
 }
 
+/* Selo do estúdio: linha de status (selo + data, ou pedido pendente). */
+.sealStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--fgColor-default);
+}
+
+.sealMeta {
+  color: var(--fgColor-muted);
+  font-size: 0.78rem;
+}
+
 /* Ações */
 .formActions {
   display: flex;
