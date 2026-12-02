@@ -4,17 +4,12 @@ import Link from "next/link";
 import { Avatar, Button, Flash, Heading, PageLayout, Spinner } from "@primer/react";
 import { CommentDiscussionIcon, ShieldLockIcon } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
+import { formatDateTimeBR, SHORT_DATE_TIME } from "@/lib/dateFormat";
 import styles from "./[id].module.css";
 
+/** Carimbo curto; "—" enquanto o campo não chega do `fetch`. */
 function formatMoment(value) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatDateTimeBR(value, SHORT_DATE_TIME) || "—";
 }
 
 function participantLink(participant) {

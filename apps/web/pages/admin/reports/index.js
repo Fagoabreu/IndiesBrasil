@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { PageLayout, Heading, Flash, Button, Select, Spinner } from "@primer/react";
 import { ReportIcon } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./index.module.css";
 
 const TARGET_LABELS = {
@@ -44,7 +45,7 @@ const STATUS_OPTIONS = [
 
 function formatDate(value) {
   if (!value) return "—";
-  return new Date(value).toLocaleString("pt-BR");
+  return formatDateTimeBR(value);
 }
 
 export default function ReportsAdminPage() {

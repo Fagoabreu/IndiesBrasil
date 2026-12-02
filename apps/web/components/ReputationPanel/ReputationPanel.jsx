@@ -2,15 +2,13 @@ import { useEffect, useState } from "react";
 import PropTypes from "prop-types";
 
 import { REPUTATION_ACTIONS } from "@/lib/reputation-constants";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 
 import styles from "./ReputationPanel.module.css";
 
-function formatDateBR(value) {
-  if (!value) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(value));
+/** Data e hora do evento, no fuso de exibição do site (`lib/dateFormat.js`). */
+function formatMoment(value) {
+  return formatDateTimeBR(value, { dateStyle: "short", timeStyle: "short" });
 }
 
 ReputationPanel.propTypes = {
@@ -65,7 +63,7 @@ export default function ReputationPanel({ username }) {
                 {event.points > 0 ? "+" : ""}
                 {event.points}
               </span>
-              <span className={styles.date}>{formatDateBR(event.created_at)}</span>
+              <span className={styles.date}>{formatMoment(event.created_at)}</span>
             </li>
           ))}
         </ul>

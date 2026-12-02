@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import SeoHead from "@/components/SeoHead";
+import { formatDateBR } from "@/lib/dateFormat";
 import { pageTitle, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { downloadPressKitPdf } from "lib/presskit-pdf";
 import styles from "./presskit.module.css";
@@ -144,7 +145,12 @@ export default function PressKitPage() {
         </div>
 
         <footer className={styles.footer}>
-          <span>Gerado em {new Intl.DateTimeFormat("pt-BR").format(new Date())}</span>
+          {/* Carimbo de geração: a página não tem `getServerSideProps`, sai
+              pré-renderizada no build, e o `new Date()` do primeiro render do
+              cliente nunca cai no mesmo minuto — daí o aviso de hidratação e a
+              diferença de fuso/hora (#418). O valor do servidor serve: é
+              carimbo de tempo, não estado. */}
+          <span suppressHydrationWarning>Gerado em {formatDateBR(new Date())}</span>
           <span>{SITE_URL.replace(/^https?:\/\//, "")}</span>
         </footer>
       </main>

@@ -6,6 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import styles from "./curriculo.module.css";
 import PrintBar from "@/components/PressKit/PrintBar";
 import DateUtils from "@/utils/DateUtils";
+import { formatDateBR } from "@/lib/dateFormat";
 import { SITE_URL } from "@/lib/seo";
 import { experienceLabel } from "@/lib/experience-levels";
 import { DEFAULT_QR_SETTINGS } from "@/components/QrCode/QrCodeCustomizer";
@@ -234,8 +235,12 @@ export default function CurriculoPage() {
           </aside>
         </div>
 
+        {/* Carimbo de geração. A página só chega aqui depois de `loading` virar
+            falso (o perfil vem de `fetch`), então este texto nunca sai no HTML do
+            servidor — daí não precisar de `suppressHydrationWarning`. O fuso fica
+            explícito para o carimbo não seguir o relógio de quem imprime. */}
         <footer className={styles.cvFooter}>
-          Gerado em {new Date().toLocaleDateString("pt-BR")} · {profileUrl}
+          Gerado em {formatDateBR(new Date())} · {profileUrl}
         </footer>
       </div>
     </>

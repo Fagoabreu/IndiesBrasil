@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import { QRCodeSVG } from "qrcode.react";
 import PrintBar from "./PrintBar";
 import { SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./ProductPressKit.module.css";
 
 /**
@@ -369,7 +370,7 @@ export default function ProductPressKit({ data }) {
         </section>
 
         <footer className={styles.footer}>
-          <span>Gerado em {new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(new Date())}</span>
+          <span suppressHydrationWarning>Gerado em {formatDateBR(new Date())}</span>
           <span>{pageUrl}</span>
         </footer>
       </main>

@@ -11,6 +11,7 @@ import {
   resolveUserNotificationHref,
 } from "@/lib/notifications";
 import { isOrgNotification, isUnread, markAllNotificationsRead, markNotificationRead, notificationKey } from "@/lib/notificationActions";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./NotificationButton.module.css";
 
 // Tipos de notificação cujas mensagens não estão na tabela notification_messages
@@ -213,12 +214,7 @@ export default function NotificationButton() {
 
                     <span className={styles.notifRow}>
                       <span className={`${styles.notifTitle} ${unread ? styles.notifTitleUnread : ""}`}>{title}</span>
-                      <span className={styles.notifDate}>
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          day: "2-digit",
-                          month: "2-digit",
-                        }).format(new Date(n.created_at))}
-                      </span>
+                      <span className={styles.notifDate}>{formatDateBR(n.created_at, { day: "2-digit", month: "2-digit" })}</span>
                     </span>
                     {message && <span className={styles.notifMessage}>{message}</span>}
                   </ActionList.Item>

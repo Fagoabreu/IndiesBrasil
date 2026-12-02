@@ -14,6 +14,7 @@ import PressKitButton from "@/components/PressKit/PressKitButton";
 import GooglePlayCard from "@/components/StoreLinks/GooglePlayCard";
 import { ogImageSizeFromPreset, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { formatAiLevelName } from "@/lib/ai-usage";
+import { formatDateBR } from "@/lib/dateFormat";
 import { googlePlayPackageId, storeCtaLabel } from "@/lib/storeLinks";
 import { breadcrumbList, graph, videoGame } from "@/lib/structured-data";
 
@@ -338,7 +339,7 @@ export default function GamePage({ initialGame, siteUrl }) {
                 <div className={styles.heroMetaRow}>
                   <dt className={styles.heroMetaLabel}>Lançamento</dt>
                   <dd className={styles.heroMetaValue}>
-                    {gameData.release_date ? new Date(gameData.release_date).toLocaleDateString("pt-BR") : (STAGES[gameData.stage] ?? gameData.stage)}
+                    {gameData.release_date ? formatDateBR(gameData.release_date) : (STAGES[gameData.stage] ?? gameData.stage)}
                   </dd>
                 </div>
               </dl>
@@ -433,7 +434,7 @@ export default function GamePage({ initialGame, siteUrl }) {
                 {gameData.release_date && (
                   <div className={styles.heroDetailRow}>
                     <span className={styles.heroDetailLabel}>Lançamento</span>
-                    <span className={styles.heroDetailValue}>{new Date(gameData.release_date).toLocaleDateString("pt-BR")}</span>
+                    <span className={styles.heroDetailValue}>{formatDateBR(gameData.release_date)}</span>
                   </div>
                 )}
                 {gameData.platforms?.length > 0 && (
@@ -651,7 +652,7 @@ export default function GamePage({ initialGame, siteUrl }) {
                                 <span className={styles.analiseCardAvatarPlaceholder}>👤</span>
                               )}
                               <span>Por {a.author_username}</span>
-                              <span>{new Date(a.published_at).toLocaleDateString("pt-BR")}</span>
+                              <span>{formatDateBR(a.published_at)}</span>
                             </div>
                           </div>
                         </Link>

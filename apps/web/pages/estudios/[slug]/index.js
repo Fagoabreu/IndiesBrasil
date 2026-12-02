@@ -36,6 +36,7 @@ import SendMessageButton from "@/components/Messages/SendMessageButton";
 import { formatPriceWithNote } from "@/lib/price";
 import { embedHostname, OG_CARD_SIZE, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { resolveOrgNotificationTitle, resolveOrgNotificationMessage, resolveOrgNotificationHref } from "@/lib/notifications";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./studio.module.css";
 // O estilo dos botões de ação mora junto do componente (ver o comentário lá);
 // a página importa o mesmo módulo para os dois botões que não passam por ele.
@@ -48,14 +49,11 @@ import { STORE_SALES_ENABLED } from "@/lib/store-constants";
 // Abas válidas do estúdio, usadas para validar `?tab=` do endereço.
 const STUDIO_TABS = ["perfil", "postagens", "mensagens", "notificacoes"];
 
-function formatDateBR(dateStr) {
-  if (!dateStr) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(dateStr));
-}
+/* "Fundado em 29 de novembro de 2026" — o formato que a página já usava. A
+   formatação em si mora em `lib/dateFormat.js`: o `Intl` sem `timeZone` aqui
+   formatava no fuso do processo (UTC no SSR) e a fundação no dia 1º aparecia
+   como dia 31 para quem abria a página de Brasília. */
+const LONG_DATE = { day: "2-digit", month: "long", year: "numeric" };
 
 /** Extrai URL de embed para YouTube a partir de uma URL fornecida pelo usuário. */
 function getVideoEmbedUrl(url) {
@@ -760,7 +758,7 @@ export default function StudioPage({ initialStudio }) {
                 <h1 className={styles.studioName}>{studio.name}</h1>
                 {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
                 <div className={styles.metaRow}>
-                  {studio.founded_at && <span className={styles.metaItem}>Fundado em {formatDateBR(studio.founded_at)}</span>}
+                  {studio.founded_at && <span className={styles.metaItem}>Fundado em {formatDateBR(studio.founded_at, LONG_DATE)}</span>}
                   <span className={styles.metaItem}>
                     <PeopleIcon size={14} /> {studio.member_count ?? 0} membros
                   </span>
@@ -892,10 +890,10 @@ export default function StudioPage({ initialStudio }) {
                         <span className={styles.notifText}>{resolveOrgNotificationMessage(n)}</span>
                       </span>
                       <span className={styles.notifWhen}>
-                        {new Intl.DateTimeFormat("pt-BR", {
+                        {formatDateBR(n.created_at, {
                           day: "2-digit",
                           month: "2-digit",
-                        }).format(new Date(n.created_at))}
+                        })}
                       </span>
                     </button>
                   </li>

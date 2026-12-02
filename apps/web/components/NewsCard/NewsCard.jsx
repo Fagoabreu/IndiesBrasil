@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { StarFillIcon, CommentDiscussionIcon, CheckIcon, XIcon } from "@primer/octicons-react";
+import { formatDateBR } from "@/lib/dateFormat";
 import cardStyles from "@/components/Card/cardBase.module.css";
 import styles from "./NewsCard.module.css";
 
@@ -69,7 +70,7 @@ export default function NewsCard({ news }) {
             <span className={cardStyles.identity}>{news.author_username}</span>
             <span className={styles.date}>
               ·{" "}
-              {new Date(news.created_at).toLocaleDateString("pt-BR", {
+              {formatDateBR(news.created_at, {
                 day: "numeric",
                 month: "short",
                 year: "numeric",

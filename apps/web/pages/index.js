@@ -682,7 +682,14 @@ function Home({ initialHighlights = [], recentPosts = [] }) {
           </div>
         </div>
         <div className={styles.footerBottom}>
-          <span>
+          {/* "Agora" no corpo do render: o HTML do servidor é gerado no pedido e a
+              hidratação acontece depois, noutro fuso (contentor em UTC, navegador em
+              BRT). Só diverge entre as 21h e a meia-noite de 31 de dezembro — quando o
+              ano já virou em UTC e não em Brasília —, mas basta para o `#418` no
+              rodapé da página mais visitada. `suppressHydrationWarning` fica com o
+              texto do servidor e dispensa o aviso: o ano é decorativo e o primeiro
+              re-render já traz o do cliente. */}
+          <span suppressHydrationWarning>
             © {new Date().getFullYear()} {SITE_NAME}. Feito com 💚 no Brasil.
           </span>
         </div>

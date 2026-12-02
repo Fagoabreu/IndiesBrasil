@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { PageLayout, Heading, Flash, Button, Select, TextInput, Textarea, FormControl, Spinner } from "@primer/react";
 import { ShieldIcon } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./index.module.css";
 
 const TARGET_LABELS = {
@@ -49,7 +50,7 @@ const REASON_LABELS = {
 
 function formatDate(value) {
   if (!value) return "Indeterminado";
-  return new Date(value).toLocaleString("pt-BR");
+  return formatDateTimeBR(value);
 }
 
 export default function ModerationAdminPage() {

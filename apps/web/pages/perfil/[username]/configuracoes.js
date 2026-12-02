@@ -8,6 +8,7 @@ import SeoHead from "@/components/SeoHead";
 import ContactValueFields from "@/components/Portfolio/Contatos/ContactValueFields";
 import ProfessionSuggest from "@/components/Portfolio/ProfessionSuggest/ProfessionSuggest";
 import { EXPERIENCE_LEVELS } from "@/lib/experience-levels";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./configuracoes.module.css";
 
 async function fetchJSON(url, options = {}) {
@@ -576,15 +577,16 @@ function FerramentaItemRow({ item, tools, username, onSaved, onDeleted }) {
    ============================================================ */
 
 /**
- * Data curta em pt-BR. Só roda no cliente (a lista chega por `fetch`, depois da
- * hidratação), então o fuso do navegador é o certo aqui — não há HTML de
- * servidor para divergir.
+ * Data curta em pt-BR, no fuso do site.
+ *
+ * A lista de dispositivos chega por `fetch` (depois da hidratação), então não há
+ * HTML de servidor a divergir — mas o fuso continua explícito: a "última
+ * atividade" de um aparelho é o mesmo instante que o resto do site mostra em
+ * Brasília, e ler o relógio de quem abriu a página faria o mesmo evento aparecer
+ * com outra hora conforme o fuso de quem consulta.
  */
 function formatDeviceDate(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  return formatDateTimeBR(value, { dateStyle: "short", timeStyle: "short" });
 }
 
 function DeviceRow({ device, onRevoked }) {

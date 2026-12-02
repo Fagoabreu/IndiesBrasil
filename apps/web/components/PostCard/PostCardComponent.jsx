@@ -369,7 +369,11 @@ export default function PostCardComponent({ post, onDelete, onEdit, canInteract 
               <Link href={`/perfil/${post.author_username}`} className={styles.authorName}>
                 <strong>{post.author_username}</strong>
               </Link>
-              <span className={styles.subInfo}>
+              {/* `timeAgo` muda a cada minuto: o HTML do servidor e o primeiro
+                  render do cliente podem cair em minutos diferentes, e o React
+                  abortaria a hidratação do card por causa disso (#418). O texto
+                  é carimbo de tempo, não estado — o valor do servidor serve. */}
+              <span className={styles.subInfo} suppressHydrationWarning>
                 @{post.author_username} · {timeAgo(post.created_at)}
                 {post.edited_at ? " · editado" : ""}
               </span>

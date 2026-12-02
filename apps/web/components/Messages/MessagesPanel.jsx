@@ -5,6 +5,7 @@ import PropTypes from "prop-types";
 import { useRouter } from "next/router";
 import { useUser } from "@/context/UserContext";
 import ConversationThread from "./ConversationThread";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./MessagesPanel.module.css";
 
 /** Resumo de uma linha: quebra de linha vira espaço e o que sobra é cortado. */
@@ -25,12 +26,9 @@ function peerAvatar(conversation) {
   return conversation.peer?.type === "studio" ? "/images/studio.jpg" : "/images/avatar.png";
 }
 
+/** Dia/mês da última mensagem — o mesmo formato em toda a lista. */
 function formatMoment(value) {
-  if (!value) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-  }).format(new Date(value));
+  return formatDateBR(value, { day: "2-digit", month: "2-digit" });
 }
 
 /**

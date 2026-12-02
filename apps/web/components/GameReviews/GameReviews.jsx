@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import PropTypes from "prop-types";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./GameReviews.module.css";
 
 function StarRating({ value, onChange, readOnly = false }) {
@@ -185,7 +186,7 @@ export default function GameReviews({ reviewsApiUrl, avgRating, reviewCount, use
                   <span>{r.display_name || r.username}</span>
                 </Link>
                 <StarRating value={r.rating} readOnly />
-                <time className={styles.reviewDate}>{new Date(r.created_at).toLocaleDateString("pt-BR")}</time>
+                <time className={styles.reviewDate}>{formatDateBR(r.created_at)}</time>
               </div>
               {r.content && <p className={styles.reviewContent}>{r.content}</p>}
             </li>
