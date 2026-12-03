@@ -1,4 +1,14 @@
-import { formatCnpj, normalizeCnpj, verificationKindLabel, verificationStatusLabel } from "@/lib/verification";
+import {
+  domainChallengeName,
+  domainChallengeValue,
+  formatCnpj,
+  isVerifiableDomain,
+  normalizeCnpj,
+  normalizeDomain,
+  tokenInTxtRecords,
+  verificationKindLabel,
+  verificationStatusLabel,
+} from "@/lib/verification";
 
 /**
  * Vocabulário dos selos.
@@ -67,5 +77,99 @@ describe("lib/verification.js — rótulos", () => {
   test("estado desconhecido cai no próprio enum", () => {
     expect(verificationStatusLabel("pending")).toBe("Aguardando conferência");
     expect(verificationStatusLabel("novo_estado")).toBe("novo_estado");
+  });
+});
+
+describe("lib/verification.js — normalizeDomain()", () => {
+  test("tira esquema, caminho, query e fragmento", () => {
+    expect(normalizeDomain("https://estudio.com.br/sobre?utm=1#time")).toBe("estudio.com.br");
+  });
+
+  test("tira a porta", () => {
+    expect(normalizeDomain("http://estudio.com.br:3000")).toBe("estudio.com.br");
+  });
+
+  test("tira o host www", () => {
+    // O TXT mora no apex: `www` costuma ser CNAME, e CNAME não convive com TXT.
+    expect(normalizeDomain("https://www.estudio.com.br")).toBe("estudio.com.br");
+  });
+
+  test("normaliza para minúsculo e tira ponto final de FQDN", () => {
+    expect(normalizeDomain("HTTPS://Estudio.COM.BR.")).toBe("estudio.com.br");
+  });
+
+  test("aceita o domínio puro", () => {
+    expect(normalizeDomain("estudio.com.br")).toBe("estudio.com.br");
+  });
+
+  test("valor vazio ou nulo vira string vazia", () => {
+    expect(normalizeDomain(null)).toBe("");
+    expect(normalizeDomain(undefined)).toBe("");
+    expect(normalizeDomain("   ")).toBe("");
+  });
+});
+
+describe("lib/verification.js — isVerifiableDomain()", () => {
+  test("aceita domínio com TLD", () => {
+    expect(isVerifiableDomain("estudio.com.br")).toBe(true);
+    expect(isVerifiableDomain("sub.estudio.dev")).toBe(true);
+  });
+
+  test("recusa IP", () => {
+    expect(isVerifiableDomain("192.168.0.1")).toBe(false);
+    expect(isVerifiableDomain("1.2.3.4")).toBe(false);
+  });
+
+  test("recusa nome de um rótulo só e hosts locais", () => {
+    expect(isVerifiableDomain("estudio")).toBe(false);
+    expect(isVerifiableDomain("localhost")).toBe(false);
+    expect(isVerifiableDomain("estudio.local")).toBe(false);
+    expect(isVerifiableDomain("estudio.internal")).toBe(false);
+  });
+
+  test("recusa rótulo que começa ou termina com hífen", () => {
+    expect(isVerifiableDomain("-estudio.com.br")).toBe(false);
+    expect(isVerifiableDomain("estudio-.com.br")).toBe(false);
+  });
+
+  test("recusa TLD numérico", () => {
+    expect(isVerifiableDomain("estudio.123")).toBe(false);
+  });
+});
+
+describe("lib/verification.js — desafio TXT", () => {
+  test("o nome do registro fica sob `_jogosocial`", () => {
+    expect(domainChallengeName("estudio.com.br")).toBe("_jogosocial.estudio.com.br");
+  });
+
+  test("o valor leva o prefixo que se explica sozinho no painel de DNS", () => {
+    expect(domainChallengeValue("abc123")).toBe("jogasocial-verification=abc123");
+  });
+
+  test("encontra o token publicado", () => {
+    expect(tokenInTxtRecords([["jogasocial-verification=abc123"]], "abc123")).toBe(true);
+  });
+
+  test("une os pedaços de um TXT longo antes de comparar", () => {
+    // `resolveTxt` devolve um array de pedaços por registro.
+    expect(tokenInTxtRecords([["jogasocial-verifi", "cation=abc123"]], "abc123")).toBe(true);
+  });
+
+  test("ignora maiúsculas e espaços nas pontas", () => {
+    expect(tokenInTxtRecords([["  JOGASOCIAL-VERIFICATION=ABC123  "]], "abc123")).toBe(true);
+  });
+
+  test("token diferente não passa", () => {
+    expect(tokenInTxtRecords([["jogasocial-verification=outro"]], "abc123")).toBe(false);
+  });
+
+  test("substring não passa: a comparação é de igualdade", () => {
+    expect(tokenInTxtRecords([["jogasocial-verification=abc123-extra"]], "abc123")).toBe(false);
+  });
+
+  test("lista vazia, valor inválido ou token ausente não passam", () => {
+    expect(tokenInTxtRecords([], "abc123")).toBe(false);
+    expect(tokenInTxtRecords(null, "abc123")).toBe(false);
+    expect(tokenInTxtRecords([["jogasocial-verification=abc123"]], "")).toBe(false);
   });
 });

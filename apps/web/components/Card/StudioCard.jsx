@@ -50,6 +50,12 @@ export default function StudioCard({ studio }) {
                 <VerificationBadge kind="cnpj" />
               </>
             )}
+            {studio.domain_verified && (
+              <>
+                {" "}
+                <VerificationBadge kind="site_domain" />
+              </>
+            )}
           </h2>
           {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
 
@@ -91,6 +97,7 @@ StudioCard.propTypes = {
     member_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     follower_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     cnpj_verified: PropTypes.bool,
+    domain_verified: PropTypes.bool,
     services: PropTypes.arrayOf(
       PropTypes.shape({
         slug: PropTypes.string,

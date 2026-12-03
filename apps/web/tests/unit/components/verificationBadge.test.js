@@ -60,4 +60,12 @@ describe("components/Card/StudioCard — selo derivado", () => {
 
     expect(html).toContain("CNPJ conferido");
   });
+
+  test("o selo de domínio tem nome próprio no cartão", () => {
+    // Dois selos, dois nomes: o cartão não pode chamar os dois de "verificado".
+    const html = renderToStaticMarkup(<StudioCard studio={studio({ domain_verified: true })} />);
+
+    expect(html).toContain("Domínio verificado");
+    expect(html).not.toContain("CNPJ conferido");
+  });
 });

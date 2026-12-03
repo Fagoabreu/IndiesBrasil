@@ -158,6 +158,8 @@ Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migr
 - **Relacionamentos entre estúdios** (parceiro, distribuidora, publicadora, incubadora, investidora, cooperativa, coletivo e outros), com solicitação e aceite entre as partes.
 - **Página do estúdio** com abas Perfil, Postagens, Mensagens e Notificações (as duas últimas só para a equipe).
 - **Painéis do perfil do estúdio**: Sobre, História, Ao Vivo, Streaming, Jogos, Jogos de Tabuleiro, Livros e Quadrinhos, Assets, Endereço, Contatos, Serviços, CNPJ, Informações, Membros e Relacionamentos.
+- **Selo "CNPJ conferido"**: pedido pela administração do estúdio, conferido na fila `/admin/verificacoes`, com revogação motivada e prazo de 12 meses. O selo é derivado da prova (não um booleano): trocar o CNPJ derruba o selo sozinho.
+- **Selo "Domínio verificado"**: o estúdio publica um registro `TXT` em `_jogosocial.<domínio do site>` e a conferência é automática, com prazo de 6 meses. Trocar o site derruba o selo. Os dois selos aparecem na ficha, no press kit e no card do diretório.
 - **QR Code do estúdio** para cartão, estande ou slide.
 - **Atalhos de gestão** no cabeçalho: configurações, eventos, reuniões, loja, pedidos e press kit. Os atalhos de loja e pedidos ficam desabilitados quando as vendas estão desligadas.
 - **Escolher estúdio** quando a pessoa participa de mais de um, antes de publicar.
@@ -172,7 +174,7 @@ Nove abas, cada uma com seu editor:
 
 | Aba               | O que faz                                                          |
 | ----------------- | ------------------------------------------------------------------ |
-| **Perfil**        | Dados, descrição, história e endereço                              |
+| **Perfil**        | Dados, descrição, história, endereço, site e selos do estúdio      |
 | **Equipe**        | Membros, papéis e convites                                         |
 | **Contatos**      | Canais e redes sociais                                             |
 | **Jogos**         | Cadastro de jogos digitais (informações, mídia e lojas)            |
@@ -518,4 +520,4 @@ Sobre a compressão de vídeo:
 
 ## 17. Próximos passos
 
-O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. O único item aberto da fase atual — verificação de membros — tem a análise das três opções possíveis em [verificacao-de-membros.md](./verificacao-de-membros.md).
+O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. Os dois selos de estúdio (**CNPJ conferido** e **Domínio verificado**) estão no ar; a verificação de **pessoa física** segue em aberto — só pela porta da gov.br, nunca por documento. A análise das opções está em [verificacao-de-membros.md](./verificacao-de-membros.md).

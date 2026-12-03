@@ -201,6 +201,7 @@ export default function ConfiguracoesPage() {
   const [history, setHistory] = useState("");
   const [cnpj, setCnpj] = useState("");
   const [foundedAt, setFoundedAt] = useState("");
+  const [website, setWebsite] = useState("");
 
   // Selo "CNPJ conferido": pedido e estado da conferência. Separado dos campos
   // do formulário porque não é um campo — é o resultado de uma decisão da
@@ -208,6 +209,13 @@ export default function ConfiguracoesPage() {
   const [cnpjVerification, setCnpjVerification] = useState(null);
   const [requestingSeal, setRequestingSeal] = useState(false);
   const [sealMsg, setSealMsg] = useState({ type: null, text: "" });
+
+  // Selo "Domínio verificado": desafio `TXT` e estado da conferência no DNS.
+  // Fica à parte do selo de CNPJ porque o caminho é outro (automático) e o
+  // painel precisa mostrar duas linhas de registro para copiar.
+  const [domainVerification, setDomainVerification] = useState(null);
+  const [domainSealBusy, setDomainSealBusy] = useState(null);
+  const [domainSealMsg, setDomainSealMsg] = useState({ type: null, text: "" });
 
   // Endereço
   const [hasAddress, setHasAddress] = useState(false);
@@ -388,6 +396,7 @@ export default function ConfiguracoesPage() {
       setDescription(data.description || "");
       setHistory(data.history || "");
       setCnpj(data.cnpj || "");
+      setWebsite(data.website || "");
       setFoundedAt(data.founded_at ? data.founded_at.slice(0, 10) : "");
       setTwitchChannel(data.twitch_channel || "");
       setYoutubeChannelId(data.youtube_channel_id || "");
@@ -403,19 +412,20 @@ export default function ConfiguracoesPage() {
   }, [slug, router]);
 
   /**
-   * Estado do selo "CNPJ conferido".
+   * Estado dos dois selos do estúdio.
    *
    * Carregado à parte de `fetchStudio`: a rota exige administrar o estúdio, e um
    * 403 aqui não pode derrubar o formulário inteiro (é o que aconteceria se a
    * falha subisse pelo `fetchStudio`, que redireciona em erro).
    */
-  const fetchCnpjVerification = useCallback(async () => {
+  const fetchVerifications = useCallback(async () => {
     if (!slug) return;
     try {
       const res = await fetch(`/api/v1/studios/${slug}/verification`, { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         setCnpjVerification(data.cnpj ?? null);
+        setDomainVerification(data.site_domain ?? null);
       }
     } catch {
       // Sem estado carregado a seção mostra "ainda não solicitado" — que é o
@@ -449,6 +459,57 @@ export default function ConfiguracoesPage() {
       setSealMsg({ type: "error", text: err.message });
     } finally {
       setRequestingSeal(false);
+    }
+  }
+
+  /**
+   * Cria (ou reaproveita) o desafio `TXT` do domínio declarado.
+   *
+   * `check` distingue os dois botões: gerar o desafio não toca no DNS, conferir
+   * lê o registro. A tela não valida o site — quem normaliza e recusa domínio
+   * improvável é a API, e a mensagem dela é a que aparece.
+   */
+  async function submitDomainSeal({ check = false } = {}) {
+    setDomainSealMsg({ type: null, text: "" });
+    setDomainSealBusy(check ? "check" : "request");
+
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ kind: "site_domain", check }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.message || "Não foi possível conferir o domínio.");
+
+      setDomainVerification(data.site_domain ?? null);
+      setDomainSealMsg({
+        type: "success",
+        text: check
+          ? "Registro encontrado. O selo Domínio verificado está valendo."
+          : "Desafio criado. Publique o registro abaixo no DNS do domínio e clique em conferir.",
+      });
+    } catch (err) {
+      setDomainSealMsg({ type: "error", text: err.message });
+    } finally {
+      setDomainSealBusy(null);
+    }
+  }
+
+  /**
+   * Copia uma linha do desafio.
+   *
+   * Sem `navigator.clipboard` (contexto não seguro, navegador antigo) o botão
+   * avisa em vez de falhar calado: o valor continua na tela para seleção manual.
+   */
+  async function copyChallenge(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDomainSealMsg({ type: "success", text: `${label} copiado.` });
+    } catch {
+      setDomainSealMsg({ type: "error", text: "Não foi possível copiar. Selecione o texto e copie manualmente." });
     }
   }
 
@@ -585,7 +646,7 @@ export default function ConfiguracoesPage() {
     // All sub-fetches
     const subFetches = () => {
       if (cancelled) return;
-      fetchCnpjVerification();
+      fetchVerifications();
       fetch(`/api/v1/studios/${slug}/invitations`, { credentials: "include" })
         .then(
           (r) =>
@@ -648,7 +709,7 @@ export default function ConfiguracoesPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug, router, fetchStudio, fetchCnpjVerification]);
+  }, [slug, router, fetchStudio, fetchVerifications]);
 
   function handleAddressChange(field, value) {
     setAddress((prev) => ({ ...prev, [field]: value }));
@@ -1579,6 +1640,7 @@ export default function ConfiguracoesPage() {
         description: description.trim() || null,
         history: history.trim() || null,
         cnpj: cnpj.trim() || null,
+        website: website.trim() || null,
         founded_at: foundedAt || null,
         address: hasAddress && address.city && address.state ? address : null,
         twitch_channel: twitchChannel.trim() || null,
@@ -1738,6 +1800,27 @@ export default function ConfiguracoesPage() {
                     />
                   </div>
                 </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="cfg-website">
+                    Site do estúdio
+                  </label>
+                  <input
+                    id="cfg-website"
+                    type="text"
+                    inputMode="url"
+                    className={styles.input}
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    maxLength={512}
+                    placeholder="https://estudio.com.br"
+                    autoComplete="url"
+                    spellCheck={false}
+                  />
+                  <p className={styles.fieldHint}>
+                    Aparece no press kit e é o endereço usado no selo <strong>Domínio verificado</strong>.
+                  </p>
+                </div>
               </section>
 
               {/* Selo do estúdio */}
@@ -1788,6 +1871,118 @@ export default function ConfiguracoesPage() {
                     <p className={styles.fieldHint}>
                       Para o pedido ser aceito o estúdio precisa de CNPJ válido, endereço completo e ao menos um contato cadastrado.
                     </p>
+                  </>
+                )}
+
+                <div className={styles.sealDivider} />
+
+                <h3 className={styles.sealSubtitle}>Domínio verificado</h3>
+
+                {domainSealMsg.text && <StatusMessageComponent type={domainSealMsg.type} message={domainSealMsg.text} />}
+
+                <p className={styles.fieldHint}>
+                  O selo <strong>Domínio verificado</strong> prova que o estúdio controla o site que declarou: você publica um registro TXT no DNS do
+                  domínio e nós conferimos. Não é atestado de qualidade e não pede documento nenhum.
+                </p>
+
+                {domainVerification?.is_active ? (
+                  <p className={styles.sealStatus}>
+                    <VerificationBadge kind="site_domain" size={16} showLabel />
+                    <span className={styles.sealMeta}>
+                      conferido em {formatDateBR(domainVerification.reviewed_at, LONG_DATE)}
+                      {domainVerification.expires_at && ` · vale até ${formatDateBR(domainVerification.expires_at, LONG_DATE)}`}
+                    </span>
+                  </p>
+                ) : (
+                  <>
+                    {/* Aprovado mas inativo = o site mudou (ou o prazo venceu):
+                        mesma explicação do selo de CNPJ, para o selo não sumir
+                        sem motivo na tela. */}
+                    {domainVerification?.status === "approved" && !domainVerification.is_active && (
+                      <p className={styles.sealStatus}>
+                        O site atual não é o que foi verificado (o endereço mudou ou o prazo venceu). Gere um desafio novo.
+                      </p>
+                    )}
+
+                    {domainVerification?.status === "rejected" && (
+                      <p className={styles.sealStatus}>
+                        Conferência não aprovada
+                        {domainVerification.review_note ? `: ${domainVerification.review_note}` : "."}
+                      </p>
+                    )}
+
+                    {domainVerification?.challenge ? (
+                      <>
+                        <p className={styles.fieldHint}>Publique este registro no painel de DNS do domínio:</p>
+
+                        <dl className={styles.challenge}>
+                          <dt className={styles.challengeTerm}>Tipo</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>TXT</code>
+                          </dd>
+
+                          <dt className={styles.challengeTerm}>Nome</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>{domainVerification.challenge.name}</code>
+                            <button
+                              type="button"
+                              className={styles.challengeCopy}
+                              onClick={() => copyChallenge(domainVerification.challenge.name, "Nome")}
+                            >
+                              Copiar
+                            </button>
+                          </dd>
+
+                          <dt className={styles.challengeTerm}>Valor</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>{domainVerification.challenge.value}</code>
+                            <button
+                              type="button"
+                              className={styles.challengeCopy}
+                              onClick={() => copyChallenge(domainVerification.challenge.value, "Valor")}
+                            >
+                              Copiar
+                            </button>
+                          </dd>
+                        </dl>
+
+                        <div className={styles.formActions}>
+                          <button type="button" className={styles.btnCancel} onClick={() => submitDomainSeal()} disabled={domainSealBusy !== null}>
+                            Gerar novo desafio
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.btnSave}
+                            onClick={() => submitDomainSeal({ check: true })}
+                            disabled={domainSealBusy !== null}
+                          >
+                            {domainSealBusy === "check" ? <Spinner size="small" /> : "Já publiquei, conferir agora"}
+                          </button>
+                        </div>
+
+                        <p className={styles.fieldHint}>
+                          A propagação do DNS pode levar alguns minutos. Se a conferência falhar, espere um pouco e tente de novo — o desafio continua
+                          o mesmo.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.btnSave}
+                          onClick={() => submitDomainSeal()}
+                          disabled={domainSealBusy !== null || !website.trim()}
+                        >
+                          {domainSealBusy === "request" ? <Spinner size="small" /> : "Gerar desafio do domínio"}
+                        </button>
+
+                        <p className={styles.fieldHint}>
+                          {website.trim()
+                            ? "O desafio é um registro TXT no DNS do domínio. Nada é publicado no site."
+                            : "Preencha o site do estúdio no topo desta aba para gerar o desafio."}
+                        </p>
+                      </>
+                    )}
                   </>
                 )}
               </section>

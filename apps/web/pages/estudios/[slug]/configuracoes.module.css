@@ -200,6 +200,66 @@
   font-size: 0.78rem;
 }
 
+/* Selo do estúdio: separação entre os dois selos (CNPJ e domínio). */
+.sealDivider {
+  height: 1px;
+  margin: 20px 0 16px;
+  background: var(--borderColor-default);
+}
+
+.sealSubtitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+  color: var(--fgColor-default);
+}
+
+/* Desafio TXT: pares nome/valor em monoespaçado, com "copiar" ao lado. */
+.challenge {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+
+.challengeTerm {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--fgColor-muted);
+}
+
+.challengeValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.challengeValue code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bgColor-muted);
+  font-size: 0.82rem;
+}
+
+.challengeCopy {
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--borderColor-default);
+  background: transparent;
+  color: var(--fgColor-default);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.challengeCopy:hover {
+  background: var(--brand-hover-bg);
+}
+
 /* Ações */
 .formActions {
   display: flex;

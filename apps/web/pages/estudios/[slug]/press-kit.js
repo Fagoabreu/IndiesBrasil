@@ -650,6 +650,12 @@ export default function PressKitPage() {
                   <VerificationBadge kind="cnpj" size={16} />
                 </>
               )}
+              {studio.domain_verified && (
+                <>
+                  {" "}
+                  <VerificationBadge kind="site_domain" size={16} />
+                </>
+              )}
             </h1>
             {studio.pitch && <p className={styles.pkPitch}>{studio.pitch}</p>}
           </div>

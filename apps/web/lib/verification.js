@@ -68,3 +68,96 @@ export function formatCnpj(value) {
 export function verificationStatusLabel(status) {
   return VERIFICATION_STATUS_LABELS[status] || status;
 }
+
+/* =========================================================
+ * Domínio verificado
+ * ========================================================= */
+
+/**
+ * Hostname canônico do site declarado pelo estúdio.
+ *
+ * O estúdio digita o site como quiser (`estudio.com.br`, `https://www.estudio.com.br/sobre`,
+ * `HTTPS://Estudio.com.br:443`), e o desafio só pode ser publicado num nome
+ * exato. A normalização resolve isso tirando o que não faz parte do domínio:
+ * esquema, usuário/senha, caminho, query, fragmento, porta e o ponto final de
+ * FQDN.
+ *
+ * **`www.` sai de propósito.** O registro `TXT` costuma ser criado na zona do
+ * domínio (o apex), e não no host `www`, que muitas vezes é só um `CNAME` para
+ * o provedor de hospedagem — e `CNAME` não convive com `TXT`. Quem declara
+ * `www.estudio.com.br` prova o controle de `estudio.com.br`; o contrário
+ * (provar `www.`) obrigaria a maioria dos estúdios a mexer onde não consegue.
+ *
+ * A comparação entre a prova gravada (`evidence`) e o site atual do estúdio usa
+ * esta mesma função; trocar o site depois de verificado derruba o selo sozinho.
+ */
+export function normalizeDomain(value) {
+  let raw = String(value ?? "")
+    .trim()
+    .toLowerCase();
+
+  if (!raw) return "";
+
+  raw = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//, ""); // esquema
+  raw = raw.replace(/^[^@/]*@/, ""); // usuário/senha
+  raw = raw.split("/")[0]; // caminho
+  raw = raw.split("?")[0]; // query
+  raw = raw.split("#")[0]; // fragmento
+  raw = raw.replace(/:\d+$/, ""); // porta
+  raw = raw.replace(/\.$/, ""); // ponto final de FQDN
+  raw = raw.replace(/^www\./, ""); // host www
+
+  return raw;
+}
+
+/**
+ * Um domínio que dá para conferir por `TXT`.
+ *
+ * Recusa IP, `localhost`, nome de um rótulo só e sufixos locais (`.local`,
+ * `.localhost`, `.internal`): nenhum deles tem zona DNS pública onde o estúdio
+ * publique prova — e `localhost` no campo de site é quase sempre engano de
+ * digitação que viraria um pedido impossível de atender.
+ */
+export function isVerifiableDomain(domain) {
+  if (typeof domain !== "string" || !domain) return false;
+  if (domain === "localhost" || domain.endsWith(".localhost")) return false;
+  if (domain.endsWith(".local") || domain.endsWith(".internal")) return false;
+
+  // Rótulos de 1 a 63 caracteres, TLD alfabético de 2+, sem hífen nas pontas.
+  return /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
+}
+
+/** Nome do registro `TXT` que o estúdio publica: `_jogosocial.<domínio>`. */
+export function domainChallengeName(domain) {
+  return `_jogosocial.${domain}`;
+}
+
+/**
+ * Valor do registro `TXT`.
+ *
+ * O prefixo existe para o registro se explicar sozinho no painel de DNS do
+ * estúdio meses depois — um hexadecimal solto na zona vira lixo que ninguém
+ * sabe se pode apagar.
+ */
+export function domainChallengeValue(token) {
+  return `jogasocial-verification=${token}`;
+}
+
+/**
+ * O token publicado está entre os registros `TXT` lidos?
+ *
+ * `resolveTxt` devolve um array de **pedaços** por registro (um `TXT` longo é
+ * dividido, e cada pedaço tem até 255 bytes): os pedaços precisam ser unidos
+ * antes de comparar. A comparação é de igualdade, não de substring, para um
+ * registro maior (`...=<token>-outra-coisa`) não passar como prova.
+ */
+export function tokenInTxtRecords(records, token) {
+  const expected = domainChallengeValue(token).toLowerCase();
+
+  if (!token || !Array.isArray(records)) return false;
+
+  return records.some((entry) => {
+    const value = (Array.isArray(entry) ? entry.join("") : String(entry ?? "")).trim().toLowerCase();
+    return value === expected;
+  });
+}

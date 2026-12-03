@@ -764,6 +764,12 @@ export default function StudioPage({ initialStudio }) {
                       <VerificationBadge kind="cnpj" size={18} />
                     </>
                   )}
+                  {studio.domain_verified && (
+                    <>
+                      {" "}
+                      <VerificationBadge kind="site_domain" size={18} />
+                    </>
+                  )}
                 </h1>
                 {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
                 <div className={styles.metaRow}>

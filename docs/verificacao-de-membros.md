@@ -1,6 +1,6 @@
 # Rascunho — Verificação de membros
 
-Análise do único item em aberto da [fase 2 do roadmap](./roadmap.md). Não é plano aprovado: é o material para escolher o caminho.
+Análise do item de verificação de membros da [fase 2 do roadmap](./roadmap.md). Os dois selos de estúdio saíram do papel (ver "Estado da implementação" abaixo); o que resta em aberto é a verificação de pessoa física.
 
 > Conferido no código em 15/11/2026. As três opções abaixo custam coisas diferentes e resolvem problemas diferentes — escolher a errada é caro para desfazer, porque as duas primeiras guardam dado pessoal e a terceira não.
 
@@ -32,17 +32,23 @@ O objetivo da verificação não é "ter selo". É reduzir esses quatro riscos a
 
 ## Estado da implementação (29/11/2026)
 
-O selo de **CNPJ conferido** está no ar: tabela `verifications` (migration `1794500000000`), pedido em `POST /api/v1/studios/[slug]/verification`, fila em `/admin/verificacoes`, revogação com motivo e prazo de 12 meses. O selo aparece na ficha do estúdio, no press kit e no card das listagens (`cnpj_verified`, derivado na leitura).
+Os dois selos estão no ar na mesma tabela `verifications` (migrations `1794500000000` e `1794700000000`), com nomes distintos porque respondem perguntas diferentes:
+
+- **CNPJ conferido** — pedido em `POST /api/v1/studios/[slug]/verification`, fila em `/admin/verificacoes`, revogação com motivo e prazo de 12 meses. O selo aparece na ficha do estúdio, no press kit e no card das listagens (`cnpj_verified`, derivado na leitura).
+- **Domínio verificado** — desafio `TXT` em `_jogosocial.<domínio do site>`, conferido automaticamente no DNS e concedido sem fila (`domain_verified`, prazo de 6 meses). O painel mostra o registro para copiar em **Selo do estúdio**.
 
 Decisões tomadas na implementação:
 
 - **A feature é `update:studio`**, não uma feature nova: pedir o selo é uma edição do estúdio feita por quem o administra, como contatos e serviços. Uma feature nova aqui exigiria os três registros + quatro arrays de teste para conceder exatamente o mesmo direito.
-- **O critério reusa `findStoreEligibilityGaps`** (CNPJ válido + endereço + contato), extraído de `isStoreEligible`. Duas definições de "estúdio levado a sério" divergiriam na primeira mudança.
-- **O público vê só o booleano `cnpj_verified`**; a nota da moderação fica na rota do estúdio e na fila do admin.
-- **Prazo de 12 meses**: sem ele, um CNPJ que muda de dono continuaria conferido para sempre. Trocar o CNPJ no estúdio derruba o selo na hora, porque a prova é do número conferido.
-- **Aprovar reconfere** o CNPJ atual do estúdio: se o número mudou depois do pedido, a aprovação responde 400.
+- **O critério de CNPJ reusa `findStoreEligibilityGaps`** (CNPJ válido + endereço + contato), extraído de `isStoreEligible`. Duas definições de "estúdio levado a sério" divergiriam na primeira mudança.
+- **O critério de domínio é só o DNS.** Exigir endereço de um estúdio que tem site e nada mais inventaria uma barreira que não tem relação com o que o selo atesta.
+- **O público vê só os booleanos `cnpj_verified` e `domain_verified`**; a nota da moderação e o desafio ficam na rota do estúdio e na fila do admin.
+- **Prazo de 12 meses no CNPJ e 6 no domínio**: sem prazo, um CNPJ ou domínio que muda de dono continuaria conferido para sempre; domínio muda de mão com mais frequência. Trocar o CNPJ ou o site derruba o selo na hora, porque a prova é do dado conferido.
+- **Aprovar CNPJ reconfere** o número atual do estúdio: se mudou depois do pedido, a aprovação responde 400. **No domínio a reconferência é automática**, e o admin ainda pode aprovar à mão com motivo.
+- **O desafio de domínio é idempotente**: pedir de novo o mesmo domínio devolve o mesmo token, para quem já publicou o registro não perder a publicação por ter clicado duas vezes.
+- **`TXT` não passa por `safeFetch`**: a consulta é ao registro do domínio, não ao endereço do site — não há requisição HTTP ao host do usuário, logo o risco de SSRF que a opção B descreve não se aplica a esta implementação.
 
-O que fica para depois: **domínio verificado** (`TXT` + expiração + reconferência) e pessoa física (gov.br, nunca documento).
+O que fica para depois: **pessoa física** (gov.br, nunca documento).
 
 ---
 
@@ -222,6 +228,8 @@ Sem isso o selo é uma promessa que não se sustenta:
 5. **Existe política de privacidade publicada?** Sem ela, qualquer verificação que guarde dado pessoal (mesmo e-mail corporativo) fica sem base declarada.
 
 ## Ordem sugerida, se for começar agora
+
+Executada até o passo 3; o passo 4 segue em aberto.
 
 1. Tabela `verifications` + leitura derivada + selo de **CNPJ conferido** reusando a elegibilidade de loja que já existe. É a menor entrega com valor real.
 2. Fila de aprovação em `/admin/verificacoes`, notificação e revogação.

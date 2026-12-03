@@ -56,6 +56,33 @@ const CNPJ_VERIFIED_SQL = `EXISTS (
     AND v.evidence    = regexp_replace(upper(COALESCE(o.cnpj, '')), '[^A-Z0-9]', '', 'g')
 ) AS cnpj_verified`;
 
+/**
+ * Selo "Domínio verificado", derivado da mesma tabela.
+ *
+ * A normalização do site é feita aqui em SQL porque a leitura pública não pode
+ * carregar as linhas de `verifications` para decidir em JS. Ela reproduz
+ * `normalizeDomain` (`lib/verification.js`): tira esquema, caminho, porta e o
+ * `www.` — a mesma regra que gerou `evidence` no pedido. Se as duas
+ * divergirem, o selo some da listagem sem sumir da ficha; por isso o teste de
+ * integração confere os dois lados com o mesmo site.
+ */
+const DOMAIN_VERIFIED_SQL = `EXISTS (
+  SELECT 1
+  FROM verifications v
+  WHERE v.target_type = 'organization'
+    AND v.target_id   = o.id
+    AND v.kind        = 'site_domain'
+    AND v.status      = 'approved'
+    AND (v.expires_at IS NULL OR v.expires_at > now())
+    AND v.evidence    = regexp_replace(
+          split_part(
+            split_part(regexp_replace(lower(COALESCE(o.website, '')), '^[a-z][a-z0-9+.-]*://', ''), '/', 1),
+            ':', 1
+          ),
+          '^www\\.', ''
+        )
+) AS domain_verified`;
+
 async function findAll({ page = 1, limit = 20, search = "", service = "" } = {}) {
   const offset = (page - 1) * limit;
   const results = await database.query({
@@ -71,6 +98,7 @@ async function findAll({ page = 1, limit = 20, search = "", service = "" } = {})
         COUNT(DISTINCT of2.follower_id) AS follower_count,
         COUNT(DISTINCT om.member_id)    AS member_count,
         ${CNPJ_VERIFIED_SQL},
+        ${DOMAIN_VERIFIED_SQL},
         ${SERVICES_AGG}
       FROM organizations o
       LEFT JOIN uploaded_images ui_logo ON ui_logo.id = o.img
@@ -157,7 +185,8 @@ async function findBySlug(slug) {
         a.street, a.number, a.complement, a.neighborhood,
         a.city, a.state, a.zip_code, a.country,
         COUNT(DISTINCT of2.follower_id) AS follower_count,
-        ${CNPJ_VERIFIED_SQL}
+        ${CNPJ_VERIFIED_SQL},
+        ${DOMAIN_VERIFIED_SQL}
       FROM organizations o
       LEFT JOIN uploaded_images ui_logo ON ui_logo.id = o.img
       LEFT JOIN uploaded_images ui_ban  ON ui_ban.id  = o.banner_image_id

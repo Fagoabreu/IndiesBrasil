@@ -23,17 +23,63 @@
  *   aprovado e quando.
  * - `expires_at` (12 meses no CNPJ) força a reconferência periódica. Sem prazo,
  *   um CNPJ que muda de dono continuaria "conferido" para sempre.
+ *
+ * ## Domínio verificado (segundo selo, mesma tabela)
+ *
+ * `kind = 'site_domain'` responde outra pergunta: **quem controla o site que o
+ * estúdio declarou**. A prova é um registro `TXT` em `_jogosocial.<domínio>`
+ * com um token que só quem administra a zona DNS consegue publicar — nenhum
+ * documento, nenhum dado pessoal.
+ *
+ * - `evidence` guarda o **domínio conferido** (normalizado por
+ *   `normalizeDomain`), e `token` guarda o desafio publicado. Trocar o site do
+ *   estúdio derruba o selo pela mesma comparação derivada do CNPJ.
+ * - A conferência é **automática**: `checkDomain` lê o DNS e, se o token
+ *   estiver lá, aprova sozinho (`reviewed_by` nulo, nota explicando o achado).
+ *   Não há fila para o admin — mas a revogação continua existindo, porque
+ *   domínio expira, muda de dono e é vendido.
+ * - `expires_at` de **6 meses** (metade do CNPJ): domínio troca de mão com muito
+ *   mais frequência que CNPJ — expiração não paga, transferência, drop.
  */
+
+import { randomBytes } from "node:crypto";
+import { Resolver } from "node:dns/promises";
 
 import database from "infra/database.js";
 import { NotFoundError, ValidationError } from "infra/errors.js";
 import { isValidCnpj } from "lib/cnpj";
-import { normalizeCnpj, VERIFICATION_STATUSES } from "lib/verification";
+import {
+  domainChallengeName,
+  domainChallengeValue,
+  isVerifiableDomain,
+  normalizeCnpj,
+  normalizeDomain,
+  tokenInTxtRecords,
+  VERIFICATION_STATUSES,
+} from "lib/verification";
 import notification from "./notification";
 import organization from "./organization";
 
 /** Cópia do CNPJ conferido vale por um ano; depois o admin reconfere. */
 const CNPJ_SEAL_TTL = "12 months";
+
+/** Domínio muda de dono mais rápido que CNPJ: prazo menor, mesma lógica. */
+const DOMAIN_SEAL_TTL = "6 months";
+
+/** Prazo de cada selo na aprovação (admin ou automática). */
+const SEAL_TTL_BY_KIND = {
+  cnpj: CNPJ_SEAL_TTL,
+  site_domain: DOMAIN_SEAL_TTL,
+};
+
+/**
+ * Teto da consulta de DNS.
+ *
+ * Sem teto explícito, um resolvedor lento segura a requisição do estúdio por
+ * dezenas de segundos (o padrão do Node é 5 s × 2 tentativas). Quatro segundos
+ * cabem no tempo de resposta aceitável e ainda cobrem um DNS saudável.
+ */
+const TXT_LOOKUP_TIMEOUT_MS = 4_000;
 
 const FIELDS = `
   v.id, v.target_type, v.target_id, v.kind, v.status, v.evidence,
@@ -105,22 +151,20 @@ async function findById(id) {
  * `is_active` é calculado aqui, não gravado: um booleano em coluna divergiria da
  * tabela na primeira revogação feita só num dos lados.
  *
- * Para CNPJ, `is_active` exige que a prova ainda seja o CNPJ atual do estúdio —
- * é o que faz o selo cair sozinho quando o estúdio troca o número.
+ * A comparação com o dado **atual** do estúdio roda em JS (e não em SQL, como
+ * antes) porque a normalização de domínio tem regras demais para virar
+ * `regexp_replace` legível — e porque a mesma função `normalizeDomain` precisa
+ * valer no pedido, na conferência e na leitura. Uma expressão SQL própria
+ * divergiria na primeira mudança de regra.
+ *
+ * Para CNPJ, `is_active` exige que a prova ainda seja o CNPJ atual do estúdio.
+ * Para domínio, que a prova ainda seja o site atual — é o que faz o selo cair
+ * sozinho quando o estúdio troca o número ou o site.
  */
 async function findForOrg(orgId, kind = "cnpj") {
   const result = await database.query({
     text: `
-      SELECT
-        v.*,
-        (
-          v.status = 'approved'
-          AND (v.expires_at IS NULL OR v.expires_at > now())
-          AND (
-            v.kind <> 'cnpj'
-            OR v.evidence = regexp_replace(upper(COALESCE(o.cnpj, '')), '[^A-Z0-9]', '', 'g')
-          )
-        ) AS is_active
+      SELECT v.*, o.cnpj AS org_cnpj, o.website AS org_website
       FROM verifications v
       INNER JOIN organizations o ON o.id = v.target_id
       WHERE v.target_type = 'organization' AND v.target_id = $1 AND v.kind = $2
@@ -128,7 +172,52 @@ async function findForOrg(orgId, kind = "cnpj") {
     values: [orgId, kind],
   });
 
-  return result.rows[0] ?? null;
+  const row = result.rows[0];
+
+  if (!row) return null;
+
+  const { org_cnpj: orgCnpj, org_website: orgWebsite, ...verification } = row;
+
+  return present({
+    ...verification,
+    is_active: isSealActive({ ...verification, cnpj: orgCnpj, website: orgWebsite }),
+  });
+}
+
+/**
+ * Selo valendo agora? Três condições, todas na leitura.
+ *
+ * `evidence` igual ao dado atual é a parte que mais importa: é ela que impede
+ * um selo de sobreviver à troca do CNPJ ou do site. Um selo sem prova
+ * correspondente não é selo.
+ */
+function isSealActive({ kind, status, evidence, expires_at: expiresAt, cnpj, website }) {
+  if (status !== "approved") return false;
+
+  if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) return false;
+
+  const current = kind === "site_domain" ? normalizeDomain(website) : normalizeCnpj(cnpj);
+
+  return Boolean(current) && current === evidence;
+}
+
+/**
+ * Acrescenta o desafio à leitura do selo de domínio.
+ *
+ * O desafio não é coluna: é derivado de `evidence` + `token`. Devolvê-lo junto
+ * evita que cada tela monte `_jogosocial.<domínio>` por conta própria — e é a
+ * tela que o estúdio copia para o painel de DNS.
+ */
+function present(verification) {
+  if (verification.kind !== "site_domain" || !verification.token) return verification;
+
+  return {
+    ...verification,
+    challenge: {
+      name: domainChallengeName(verification.evidence),
+      value: domainChallengeValue(verification.token),
+    },
+  };
 }
 
 /**
@@ -204,12 +293,178 @@ async function requestCnpj(studio, userId) {
 
   return findForOrg(studio.id, "cnpj");
 }
+
+/**
+ * Pedido do selo de domínio: gera o desafio `TXT` para o site declarado.
+ *
+ * O critério aqui é outro de propósito. O selo de CNPJ exige elegibilidade de
+ * loja (CNPJ, endereço, contato) porque responde "existe empresa"; o de domínio
+ * responde "controla este endereço" e a prova é o próprio DNS. Exigir endereço
+ * de um estúdio que só tem site seria inventar uma barreira que nada tem a ver
+ * com o que o selo atesta.
+ *
+ * O pedido **não confere o DNS** — só publica o desafio. A conferência é um
+ * passo separado (`checkDomain`) porque a propagação do TXT pode levar minutos:
+ * quem pede o desafio hoje confere amanhã sem ter que gerar outro token.
+ */
+async function requestDomain(studio, userId) {
+  const domain = normalizeDomain(studio.website);
+
+  if (!domain) {
+    throw new ValidationError({
+      message: "O estúdio não tem site cadastrado.",
+      action: "Preencha o site do estúdio nas configurações e solicite o desafio de novo.",
+    });
+  }
+
+  if (!isVerifiableDomain(domain)) {
+    throw new ValidationError({
+      message: `"${domain}" não é um domínio verificável.`,
+      action: "Use o endereço do site, como estudio.com.br — sem caminho, porta nem endereço de IP.",
+    });
+  }
+
+  const existing = await findForOrg(studio.id, "site_domain");
+
+  if (existing?.status === "approved" && existing.is_active) {
+    throw new ValidationError({
+      message: "Este domínio já está verificado.",
+      action: "O selo é reconferido periodicamente; se o domínio mudou de dono, fale com a administração.",
+    });
+  }
+
+  // Desafio pendente do mesmo domínio devolve o mesmo token: o registro que o
+  // estúdio já publicou (ou está publicando) continua valendo. Gerar outro a
+  // cada clique transformaria dois cliques numa tarde perdida de DNS.
+  if (existing?.status === "pending" && existing.evidence === domain && existing.token) {
+    return existing;
+  }
+
+  const token = randomBytes(16).toString("hex");
+
+  // `ON CONFLICT` porque o índice único é (alvo, tipo): trocar o site depois de
+  // uma recusa reaproveita a linha em vez de criar uma segunda silenciosa.
+  await database.query({
+    text: `
+      INSERT INTO verifications (target_type, target_id, kind, status, evidence, token, requested_by)
+      VALUES ('organization', $1, 'site_domain', 'pending', $2, $3, $4)
+      ON CONFLICT (target_type, target_id, kind) DO UPDATE SET
+        status       = 'pending',
+        evidence     = EXCLUDED.evidence,
+        token        = EXCLUDED.token,
+        requested_by = EXCLUDED.requested_by,
+        requested_at = now(),
+        review_note  = NULL,
+        reviewed_by  = NULL,
+        reviewed_at  = NULL,
+        expires_at   = NULL
+    `,
+    values: [studio.id, domain, token, userId],
+  });
+
+  return findForOrg(studio.id, "site_domain");
+}
+
+/**
+ * Confere o desafio no DNS e, se estiver publicado, concede o selo sozinho.
+ *
+ * `resolveTxt` é injetável porque é a **única** parte deste caminho que depende
+ * de rede: os testes exercitam a concessão inteira (gravação, prazo,
+ * notificação) com uma resposta fixa, sem depender de DNS de verdade — e o
+ * caminho HTTP cobre a falha real ("registro não publicado").
+ *
+ * Qualquer erro de DNS (nome inexistente, domínio sem `TXT`, timeout) cai no
+ * mesmo lugar: "não encontramos o registro". Distinguir `ENOTFOUND` de
+ * `ENODATA` na tela do estúdio não muda o que ele precisa fazer — publicar o
+ * registro.
+ */
+async function checkDomain(studio, userId, { resolveTxt = defaultResolveTxt } = {}) {
+  const current = await findForOrg(studio.id, "site_domain");
+
+  if (!current) {
+    throw new ValidationError({
+      message: "Este estúdio não tem desafio de domínio em aberto.",
+      action: "Solicite o desafio antes de conferir.",
+    });
+  }
+
+  // Já verificado e ainda válido: conferir de novo é só devolver o selo. Sem
+  // isto, um clique repetido no botão viraria erro para quem já tem o selo.
+  if (current.status === "approved" && current.is_active) return current;
+
+  const domain = normalizeDomain(studio.website);
+
+  if (current.evidence !== domain) {
+    throw new ValidationError({
+      message: "O site do estúdio mudou depois do desafio.",
+      action: "Solicite um desafio novo para o domínio atual.",
+    });
+  }
+
+  if (!current.token) {
+    throw new ValidationError({
+      message: "Este pedido não tem desafio de domínio.",
+      action: "Solicite o desafio de novo.",
+    });
+  }
+
+  const name = domainChallengeName(domain);
+  const records = await readTxtRecords(resolveTxt, name);
+
+  if (!tokenInTxtRecords(records, current.token)) {
+    throw new ValidationError({
+      message: `Não encontramos o registro TXT em ${name}.`,
+      action: `Publique um TXT em ${name} com o valor ${domainChallengeValue(current.token)} e confira de novo. A propagação do DNS pode levar alguns minutos.`,
+    });
+  }
+
+  await markReviewed(current.id, {
+    status: "approved",
+    // `reviewed_by` fica nulo porque não houve decisão humana — e a nota diz
+    // como a prova foi obtida, que é o que a moderação precisa saber depois.
+    note: `Registro TXT encontrado em ${name} (conferência automática).`,
+    reviewerId: null,
+    expiresAt: DOMAIN_SEAL_TTL,
+  });
+
+  await notifyStudio(studio, studio.id, userId);
+
+  return findForOrg(studio.id, "site_domain");
+}
+
+/** Leitura do `TXT`, com qualquer falha de DNS tratada como "não publicado". */
+async function readTxtRecords(resolveTxt, name) {
+  try {
+    const records = await resolveTxt(name);
+    return Array.isArray(records) ? records : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolvedor padrão.
+ *
+ * `Resolver` (e não `dns.resolveTxt` do módulo) porque o construtor aceita
+ * limite de tempo e tentativas: um DNS lento não pode segurar a requisição.
+ *
+ * A consulta é ao registro do domínio do estúdio, não ao endereço do site —
+ * `TXT` não é requisição HTTP, então não há o risco de SSRF que `safeFetch`
+ * cobre e que valeria para a alternativa de "buscar uma meta tag na página".
+ */
+async function defaultResolveTxt(name) {
+  const resolver = new Resolver({ timeout: TXT_LOOKUP_TIMEOUT_MS, tries: 1 });
+  return resolver.resolveTxt(name);
+}
+
 /**
  * Decisão do administrador sobre um pedido pendente.
  *
  * Aprovar reconfere o CNPJ atual do estúdio: se ele mudou depois do pedido, a
  * prova não corresponde mais ao número do estúdio e aprovar criaria um selo
- * sobre um CNPJ que já não é o dele.
+ * sobre um CNPJ que já não é o dele. No selo de domínio a reconferência é a
+ * automática (`checkDomain`); o admin também pode aprovar à mão um pedido que o
+ * DNS não confirmou — é uma decisão dele, registrada com motivo.
  *
  * `note` é obrigatório nos dois sentidos. Aprovar sem motivo ("ok") deixa a
  * decisão irrevisável depois, e é justamente a pergunta que a moderação recebe
@@ -247,7 +502,7 @@ async function review(id, body = {}, reviewerId) {
     status,
     note,
     reviewerId,
-    expiresAt: status === "approved" ? CNPJ_SEAL_TTL : null,
+    expiresAt: status === "approved" ? (SEAL_TTL_BY_KIND[verification.kind] ?? CNPJ_SEAL_TTL) : null,
   });
 
   await notifyStudio(studio, verification.target_id, reviewerId);
@@ -313,6 +568,10 @@ async function markReviewed(id, { status, note, reviewerId, expiresAt }) {
  * `recipient_role: "admin"` porque a decisão sobre o selo é da governança do
  * estúdio, não de todo membro. O construtor de notificação do estúdio já é o
  * canal compartilhado do feed (`org_notifications`), então não há tela nova.
+ *
+ * `reviewerId` nulo é a conferência automática do domínio: a notificação
+ * continua saindo (o estúdio precisa saber que o selo mudou), mas sem autor
+ * humano — e sem inventar um.
  */
 async function notifyStudio(studio, orgId, reviewerId) {
   await notification.createOrgNotification({
@@ -351,6 +610,8 @@ const verification = {
   findById,
   findForOrg,
   requestCnpj,
+  requestDomain,
+  checkDomain,
   review,
   revoke,
 };

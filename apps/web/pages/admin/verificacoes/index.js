@@ -4,9 +4,21 @@ import { PageLayout, Heading, Flash, Button, Spinner } from "@primer/react";
 import { VerifiedIcon } from "@primer/octicons-react";
 
 import { useUser } from "@/context/UserContext";
-import { formatCnpj } from "@/lib/verification";
+import { formatCnpj, verificationKindLabel } from "@/lib/verification";
 import { formatDateTimeBR, SHORT_DATE_TIME } from "@/lib/dateFormat";
 import styles from "./index.module.css";
+
+/**
+ * O que foi conferido, em texto de tela.
+ *
+ * O selo de CNPJ mostra o número com máscara; o de domínio mostra o próprio
+ * domínio. São provas de naturezas diferentes e a fila não pode formatar as
+ * duas como CNPJ — `formatCnpj("estudio.com.br")` devolveria o texto como veio,
+ * mas o campo se chamaria CNPJ em toda a tela.
+ */
+function evidenceLabel(item) {
+  return item.kind === "site_domain" ? item.evidence : formatCnpj(item.evidence);
+}
 
 /**
  * Fila de conferência dos selos de estúdio.
@@ -167,7 +179,8 @@ export default function VerificationsAdminPage() {
         <p className={styles.hint}>
           Confira o CNPJ na base pública da Receita antes de decidir. O selo se chama <strong>CNPJ conferido</strong> porque é isso que ele atesta: o
           número existe e foi conferido — não que o estúdio seja o titular dele nem que a empresa seja confiável. Toda decisão exige um motivo; é ele
-          que explica o selo depois.
+          que explica o selo depois. O selo <strong>Domínio verificado</strong> não passa por aqui: o estúdio publica um registro TXT e a conferência
+          é automática — só aparece nesta lista se o administrador precisar revogá-lo.
         </p>
 
         {error && <Flash variant="danger">{error}</Flash>}
@@ -191,11 +204,13 @@ export default function VerificationsAdminPage() {
               {pending.map((item) => (
                 <li key={item.id} className={styles.item}>
                   <div className={styles.itemBody}>
-                    <span className={styles.itemName}>{item.target_name}</span>
+                    <span className={styles.itemName}>
+                      {item.target_name} · {verificationKindLabel(item.kind)}
+                    </span>
                     <span className={styles.itemMeta}>
                       pedido por @{item.requested_by_username} em {formatDateTimeBR(item.requested_at, SHORT_DATE_TIME)}
                     </span>
-                    <span className={styles.itemCnpj}>{formatCnpj(item.evidence)}</span>
+                    <span className={styles.itemCnpj}>{evidenceLabel(item)}</span>
                   </div>
 
                   <div className={styles.itemActions}>
@@ -233,12 +248,18 @@ export default function VerificationsAdminPage() {
               {approved.map((item) => (
                 <li key={item.id} className={`${styles.item} ${styles.itemApproved}`}>
                   <div className={styles.itemBody}>
-                    <span className={styles.itemName}>{item.target_name} · CNPJ conferido</span>
+                    <span className={styles.itemName}>
+                      {item.target_name} · {verificationKindLabel(item.kind)}
+                    </span>
                     <span className={styles.itemMeta}>
-                      conferido por @{item.reviewed_by_username} em {formatDateTimeBR(item.reviewed_at, SHORT_DATE_TIME)}
+                      {/* `reviewed_by` nulo é a conferência automática do
+                          domínio: dizer "conferido por @" com o nome vazio
+                          pareceria dado faltando, não um caminho diferente. */}
+                      {item.reviewed_by_username ? `conferido por @${item.reviewed_by_username}` : "conferido automaticamente"} em{" "}
+                      {formatDateTimeBR(item.reviewed_at, SHORT_DATE_TIME)}
                       {item.expires_at && ` · vale até ${formatDateTimeBR(item.expires_at, SHORT_DATE_TIME)}`}
                     </span>
-                    <span className={styles.itemCnpj}>{formatCnpj(item.evidence)}</span>
+                    <span className={styles.itemCnpj}>{evidenceLabel(item)}</span>
                     {item.review_note && <p className={styles.itemNote}>{item.review_note}</p>}
                   </div>
 
