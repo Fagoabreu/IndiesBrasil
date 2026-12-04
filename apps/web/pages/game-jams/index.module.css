@@ -1,0 +1,197 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter {
+  padding: 6px 14px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 999px;
+  background: var(--bgColor-default);
+  color: var(--fgColor-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.filter:hover {
+  color: var(--fgColor-default);
+  border-color: var(--borderColor-emphasis);
+}
+
+.filterActive,
+.filterActive:hover {
+  color: var(--fgColor-onEmphasis);
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bgColor-default);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.card:hover {
+  border-color: var(--borderColor-emphasis);
+  transform: translateY(-2px);
+}
+
+.cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--bgColor-muted);
+}
+
+.coverImg {
+  object-fit: cover;
+}
+
+.coverFallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--fgColor-muted);
+  background: linear-gradient(135deg, var(--bgColor-muted), var(--bgColor-default));
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 18px;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.phase {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fgColor-muted);
+  background: var(--bgColor-muted);
+}
+
+.phaseScheduled {
+  color: var(--fgColor-muted);
+  background: var(--bgColor-muted);
+}
+
+.phaseSubmissions {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.phaseVoting {
+  color: #6366f1;
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.phaseResults {
+  color: var(--fgColor-attention);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.phaseCancelled {
+  color: var(--fgColor-danger);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.entries {
+  font-size: 0.78rem;
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  color: var(--fgColor-default);
+}
+
+.theme {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--fgColor-default);
+}
+
+.deadline {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--fgColor-muted);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space-5);
+  padding: 48px 20px;
+  border: 1px dashed var(--borderColor-default);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--fgColor-default);
+}
+
+.emptyHint {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 0.88rem;
+  color: var(--fgColor-muted);
+}
+
+.emptyLink {
+  margin-top: 4px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+
+.emptyLink:hover {
+  text-decoration: underline;
+}

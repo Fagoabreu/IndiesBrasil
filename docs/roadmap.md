@@ -2,7 +2,7 @@
 
 Plano de evolução da plataforma em cinco fases. Cada fase entrega algo utilizável por si mesmo: nada aqui depende de a seguinte existir.
 
-> Status conferido no código em 15/11/2026. Para o retrato do que já está no ar, ver [funcionalidades.md](./funcionalidades.md) — este arquivo fala do que vem depois. O único item aberto da fase atual está detalhado em [verificacao-de-membros.md](./verificacao-de-membros.md).
+> Status conferido no código em 02/12/2026. Para o retrato do que já está no ar, ver [funcionalidades.md](./funcionalidades.md) — este arquivo fala do que vem depois. O único item aberto da fase atual está detalhado em [verificacao-de-membros.md](./verificacao-de-membros.md).
 
 ---
 
@@ -19,7 +19,7 @@ Plano de evolução da plataforma em cinco fases. Cada fase entrega algo utiliz�
 | ---- | ---- | ---------------------------- | --------------------------------- |
 | 1    | 2025 | Infraestrutura               | ✅ concluída                      |
 | 2    | 2026 | Rede social                  | 🟡 em andamento                   |
-| 3    | 2027 | Armazenamento e distribuição | ⬜ planejado                      |
+| 3    | 2027 | Armazenamento e distribuição | 🟡 em andamento (game jams no ar) |
 | 4    | 2028 | Gestão de projetos           | ⬜ planejado                      |
 | 5    | 2029 | Loja                         | 🟡 base pronta, vendas desligadas |
 
@@ -69,20 +69,22 @@ Objetivo: virar a comunidade onde o desenvolvedor indie brasileiro se apresenta,
 
 ---
 
-## Fase 3 — 2027: Armazenamento e distribuição ⬜
+## Fase 3 — 2027: Armazenamento e distribuição 🟡
 
 Objetivo: parar de ser catálogo e passar a hospedar. É a fase mais cara e a que muda a natureza do projeto: hoje o site **não hospeda** o asset — `assets.external_url` aponta para itch.io, Kenney, OpenGameArt e afins, justamente para não pagar banda de terceiros.
 
-| Item                                                                                                                 | Nota de partida                                                                                                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Custo de storage** (Amazon S3, alternativa nacional ou hospedagem própria) e teto de arquivo de post acima de 5 MB | Hoje o limite prático vem do upload para o Cloudinary. A decisão é escolher egress e backup antes de escolher fornecedor                                                                 |
-| **Armazenamento de jogos** — rodar no navegador ou guardar o instalador/executável                                   | Duas trilhas bem diferentes: build web (HTML5/WebGL/WASM, roda em iframe com sandbox) e binário para download                                                                            |
-| **Game jams** com integração com a agenda e postagens                                                                | O _tipo de evento_ "Game Jam" já existe na agenda. Falta o sistema: submissão de jogo, prazo, votação e ranking                                                                          |
-| **Integração Git / deploy automático** de demos e executáveis                                                        | Pipeline que transforma um push ou tag do repositório do estúdio em build publicado, com histórico de versão                                                                             |
-| **Storage do jogo final** (jogos gratuitos)                                                                          | Depende do item 1 e da política de moderação de binário                                                                                                                                  |
-| **Direito de download do comprador** (entitlement)                                                                   | Sem isto, "comprou" e "pode instalar" são coisas separadas. Hoje `store_orders.status = paid` registra o pagamento, mas nada liga esse status a um arquivo — a fase 5 depende deste item |
-| **Área de divulgação de crowdfunding**                                                                               | Vitrine de campanha em andamento, com link externo e prazo — não é gateway de pagamento                                                                                                  |
-| **Financiamento da rede social** (sustentável, sem foco no lucro)                                                    | Definir o modelo antes de crescer: doação recorrente, apoio de estúdios, edital ou serviço pago. Muda o que a fase 5 pode ser                                                            |
+> **Começou pelo item que não dependia da decisão de storage.** Game jams não hospedam arquivo: inscrevem um jogo que já está no catálogo, recebem votos e publicam ranking. Foi o único item da fase que podia sair sem escolher fornecedor de banda — e o que a comunidade usa antes de precisar de download.
+
+| Item                                                                                                                 | Nota de partida                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Custo de storage** (Amazon S3, alternativa nacional ou hospedagem própria) e teto de arquivo de post acima de 5 MB | Hoje o limite prático vem do upload para o Cloudinary. A decisão é escolher egress e backup antes de escolher fornecedor                                                                                                                                                                                                                                                        |
+| **Armazenamento de jogos** — rodar no navegador ou guardar o instalador/executável                                   | Duas trilhas bem diferentes: build web (HTML5/WebGL/WASM, roda em iframe com sandbox) e binário para download                                                                                                                                                                                                                                                                   |
+| **Game jams** com integração com a agenda e postagens                                                                | ✅ O sistema saiu: jam é o sistema de um evento `game_jam` (tema, regras e três prazos), com inscrição por quem administra o jogo, **um voto por pessoa** (troca o voto, sem auto-voto) e ranking com empate dividindo o lugar — contagem só depois do fecho. `/game-jams`, `/game-jams/[slug]` e `/game-jams/nova?event=`. Falta ligar ao feed: resultado automático como post |
+| **Integração Git / deploy automático** de demos e executáveis                                                        | Pipeline que transforma um push ou tag do repositório do estúdio em build publicado, com histórico de versão                                                                                                                                                                                                                                                                    |
+| **Storage do jogo final** (jogos gratuitos)                                                                          | Depende do item 1 e da política de moderação de binário                                                                                                                                                                                                                                                                                                                         |
+| **Direito de download do comprador** (entitlement)                                                                   | Sem isto, "comprou" e "pode instalar" são coisas separadas. Hoje `store_orders.status = paid` registra o pagamento, mas nada liga esse status a um arquivo — a fase 5 depende deste item                                                                                                                                                                                        |
+| **Área de divulgação de crowdfunding**                                                                               | Vitrine de campanha em andamento, com link externo e prazo — não é gateway de pagamento                                                                                                                                                                                                                                                                                         |
+| **Financiamento da rede social** (sustentável, sem foco no lucro)                                                    | Definir o modelo antes de crescer: doação recorrente, apoio de estúdios, edital ou serviço pago. Muda o que a fase 5 pode ser                                                                                                                                                                                                                                                   |
 
 **Riscos que precisam de decisão antes do primeiro upload de binário:**
 

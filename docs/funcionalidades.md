@@ -303,9 +303,11 @@ Nove abas, cada uma com seu editor:
 - **RSVP em três estados** (vou, talvez, não vou), com contadores, além de confirmação de presença de estúdios.
 - **Posts vinculados** ao evento, com criação direta na página para quem organiza. A listagem usa o **mesmo card do feed** (imagem, embed, enquete, curtidas e comentários) e cada post tem link para a página dele.
 - **Página do evento** com endereço e mapa do local, links e contadores de presença.
+- **Sistema de game jam** ligado a um evento do tipo _Game Jam_: tema, regras e três prazos (abertura, fecho das inscrições, fecho da votação). A fase é derivada dos prazos — não existe campo de status para ficar para trás.
+- **Inscrição de jogos** por quem administra a obra, **um voto por pessoa** por jam (o voto troca, não acumula) e **ranking** com contagem só depois do fecho da votação. Ninguém vota no próprio jogo.
 - **Sitemap** inclui apenas eventos públicos e publicados; rascunho e evento privado ficam de fora.
 
-**Rotas:** `/agenda`, `/agenda/criar`, `/agenda/[id]`, `/agenda/[id]/editar`
+**Rotas:** `/agenda`, `/agenda/criar`, `/agenda/[id]`, `/agenda/[id]/editar`, `/game-jams`, `/game-jams/[slug]`, `/game-jams/nova?event=[id]`
 
 ---
 
@@ -480,6 +482,7 @@ Sobre a compressão de vídeo:
 | `/analises`            | Análises e reviews                                                                                                                                                                                                                   |
 | `/estudos`             | Cursos                                                                                                                                                                                                                               |
 | `/agenda`              | Agenda de eventos                                                                                                                                                                                                                    |
+| `/game-jams`           | Game jams: fase, tema, prazos e jogos inscritos                                                                                                                                                                                      |
 | `/streams`             | Streams ao vivo                                                                                                                                                                                                                      |
 | `/servicos`            | Diretório de serviços                                                                                                                                                                                                                |
 | `/presskit`            | Press kit oficial da plataforma                                                                                                                                                                                                      |
@@ -497,6 +500,7 @@ Sobre a compressão de vídeo:
 | `/estudios/novo`                   | Criar estúdio            |
 | `/estudios/[slug]/configuracoes`   | Nove abas de gestão      |
 | `/estudios/[slug]/reunioes`        | Reuniões do estúdio      |
+| `/game-jams/nova?event=[id]`       | Abrir a jam de um evento |
 | `/loja/pedidos`                    | Meus pedidos             |
 | `/servicos/sugerir`                | Sugerir serviço          |
 
@@ -509,6 +513,8 @@ Sobre a compressão de vídeo:
 ## 16. Limites atuais
 
 - **Loja**: o módulo está completo, mas as vendas estão **desligadas** por `NEXT_PUBLIC_STORE_SALES_ENABLED`. Não há checkout nem pagamento online — o pedido é registrado e conduzido pelo estúdio.
+- **Game jam**: um voto por pessoa, sem nota por critério e sem júri; o ranking é a contagem de votos. Não há post automático de resultado nem notificação de inscrição — o acompanhamento é pela página da jam.
+- **Armazenamento de jogo**: a jam inscreve um jogo que já está no catálogo; a plataforma continua **não hospedando** build nem instalador (`assets.external_url` aponta para fora).
 - **Mensagens**: não há tempo real; a conversa atualiza por consulta a cada 15 segundos.
 - **Ajuda e suporte**: `/construcao/ajuda` e `/construcao/suporte` são páginas de "em construção".
 - **Cursos**: não há certificado nem trilha obrigatória.
@@ -521,3 +527,5 @@ Sobre a compressão de vídeo:
 ## 17. Próximos passos
 
 O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. Os dois selos de estúdio (**CNPJ conferido** e **Domínio verificado**) estão no ar; a verificação de **pessoa física** segue em aberto — só pela porta da gov.br, nunca por documento. A análise das opções está em [verificacao-de-membros.md](./verificacao-de-membros.md).
+
+A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Storage de build/instalador, entitlement de compra e crowdfunding continuam parados na decisão de custo e de política de binário.

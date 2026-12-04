@@ -144,6 +144,10 @@ const ANONYMOUS_FEATURES = Object.freeze([
   "read:studio",
   "read:game",
   "read:game:all",
+  // Game jams: lista e página são o convite para participar, então são públicas.
+  // Inscrever, votar e organizar continuam exigindo sessão.
+  "read:game_jam",
+  "read:game_jam:all",
   // Catálogo de gêneros: o filtro e o formulário de jogo montam as opções no
   // servidor, e o Google precisa vê-las no HTML. `read:game_genre` (singular)
   // fica fora do anônimo — é a leitura de um nó, usada pela tela de admin.

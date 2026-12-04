@@ -175,6 +175,13 @@ async function activateUserByUserId(userId) {
     "read:game:follow",
     "create:game:review",
     "update:game:review",
+    //game jam permissions
+    "read:game_jam",
+    "read:game_jam:all",
+    "create:game_jam",
+    "update:game_jam",
+    "create:game_jam:entry",
+    "create:game_jam:vote",
     //boardgame permissions
     "read:boardgame",
     "read:boardgame:all",

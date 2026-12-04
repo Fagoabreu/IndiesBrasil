@@ -9,6 +9,7 @@ import { useUser } from "@/context/UserContext";
 import { OG_CARD_SIZE, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { breadcrumbList, event as eventStructuredData, graph } from "@/lib/structured-data";
 import { eventTypeLabel } from "@/lib/event-types";
+import { JAM_PHASE_LABELS, jamPhase } from "@/lib/gameJam";
 import { eventProductLabel, eventProductPath } from "@/lib/event-products";
 import { allDayLastInstant, eventDateParts, formatEventDate, formatEventShortDate } from "@/lib/eventFormat";
 import { loopbackOrigin } from "@/lib/internal-url";
@@ -60,14 +61,32 @@ export async function getServerSideProps(context) {
       return { props: { initialEvent: null, eventNotFound: false } };
     }
 
-    return { props: { initialEvent: await res.json(), eventNotFound: false } };
+    const eventData = await res.json();
+
+    // A jam do evento, quando existe, vem no HTML: a página é o lugar onde a
+    // pessoa descobre que aquele evento tem inscrições e votação, e um bloco
+    // que só aparecesse depois do JavaScript seria invisível para quem chega
+    // por link. Falhar aqui não derruba o evento — sem jam, o bloco oferece
+    // abrir uma.
+    let jam = null;
+    if (eventData?.event_type === "game_jam") {
+      try {
+        const gameJam = (await import("@/models/gameJam")).default;
+        jam = await gameJam.findByEventId(eventData.id);
+      } catch {
+        jam = null;
+      }
+    }
+
+    return {
+      props: { initialEvent: eventData, jam: JSON.parse(JSON.stringify(jam)), eventNotFound: false },
+    };
   } catch {
     // Falha de rede/banco não é "não existe": quem decide é o cliente, que
     // ainda pode buscar de novo.
     return { props: { initialEvent: null, eventNotFound: false } };
   }
 }
-
 /**
  * Formatação de data do evento: `lib/eventFormat.js`, que é quem sabe o fuso.
  *
@@ -99,7 +118,7 @@ function showsEndDate(ev) {
   return !(start.year === end.year && start.month === end.month && start.day === end.day);
 }
 
-export default function EventDetailPage({ initialEvent = null, eventNotFound = false }) {
+export default function EventDetailPage({ initialEvent = null, jam = null, eventNotFound = false }) {
   const router = useRouter();
   const { id } = router.query;
   const { user } = useUser();
@@ -453,6 +472,34 @@ export default function EventDetailPage({ initialEvent = null, eventNotFound = f
           {/* ── COLUNA PRINCIPAL ── */}
           <div className={styles.main}>
             {ev.description && <p className={styles.description}>{ev.description}</p>}
+
+            {/* A jam é o "depois" deste evento: inscrições, votação e resultado.
+                Sem jam, o bloco oferece abrir uma — quem não organiza recebe 403
+                na página de abertura, mas o convite é para o organizador que
+                chegou aqui pelo próprio evento. */}
+            {ev.event_type === "game_jam" && (
+              <div className={styles.jamCard}>
+                <p className={styles.jamLabel}>Game jam</p>
+
+                {jam ? (
+                  <>
+                    <p className={styles.jamText}>
+                      Tema: <strong>{jam.theme}</strong> · {JAM_PHASE_LABELS[jamPhase(jam)]}
+                    </p>
+                    <Link href={`/game-jams/${jam.slug}`} className={styles.jamLink}>
+                      Ver inscrições e votação
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <p className={styles.jamText}>Este evento ainda não tem sistema de jam: inscrição de jogos, votação da comunidade e ranking.</p>
+                    <Link href={`/game-jams/nova?event=${ev.id}`} className={styles.jamLink}>
+                      Abrir a jam deste evento
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
 
             {ev.is_recurring && ev.upcoming_instances?.length > 1 && (
               <div className={styles.instancesSection}>

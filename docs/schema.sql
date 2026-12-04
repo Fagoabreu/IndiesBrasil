@@ -1,5 +1,5 @@
 -- IndiesDB -- DDL do banco de dados (schema atual)
--- Data: 2026-09-06
+-- Data: 2026-12-02
 --
 -- Gerado a partir do banco de desenvolvimento (infra/compose.yaml) no estado
 -- apos TODAS as migrations de infra/migrations. Espelha fielmente o schema
@@ -636,6 +636,68 @@ CREATE INDEX idx_events_starts_at ON events (starts_at);
 CREATE INDEX idx_events_status_visibility ON events (status, visibility);
 CREATE INDEX idx_events_type ON events (event_type);
 CREATE INDEX events_organization_id_index ON events (organization_id);
+
+-- =====================================================================================
+-- GAME JAMS
+-- =====================================================================================
+-- A jam e o sistema de um evento do tipo `game_jam`: prazos, tema, regras,
+-- inscricoes e votos. Nao existe coluna de status — a fase e derivada dos tres
+-- prazos + `cancelled_at` em lib/gameJam.js.
+
+CREATE TABLE game_jams (
+    id                    UUID DEFAULT gen_random_uuid() NOT NULL,
+    slug                  VARCHAR(140) NOT NULL,
+    event_id              UUID NOT NULL,
+    organization_id       UUID,
+    created_by            UUID,
+    theme                 VARCHAR(160) NOT NULL,
+    description           TEXT,
+    rules                 TEXT,
+    submissions_open_at   TIMESTAMPTZ NOT NULL,
+    submissions_close_at  TIMESTAMPTZ NOT NULL,
+    voting_close_at       TIMESTAMPTZ NOT NULL,
+    cancelled_at          TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at            TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jams_pkey             PRIMARY KEY (id),
+    CONSTRAINT game_jams_slug_key         UNIQUE (slug),
+    CONSTRAINT game_jams_created_by_fkey  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT game_jams_event_id_fkey    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    CONSTRAINT game_jams_org_fkey         FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE SET NULL,
+    CONSTRAINT game_jams_windows_check    CHECK (submissions_close_at > submissions_open_at AND voting_close_at > submissions_close_at)
+);
+CREATE UNIQUE INDEX game_jams_event_idx ON game_jams (event_id);
+CREATE INDEX game_jams_org_idx ON game_jams (organization_id);
+
+CREATE TABLE game_jam_entries (
+    id            UUID DEFAULT gen_random_uuid() NOT NULL,
+    jam_id        UUID NOT NULL,
+    game_id       UUID NOT NULL,
+    submitted_by  UUID,
+    created_at    TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jam_entries_pkey             PRIMARY KEY (id),
+    CONSTRAINT game_jam_entries_unique           UNIQUE (jam_id, game_id),
+    CONSTRAINT game_jam_entries_id_jam_key       UNIQUE (id, jam_id),
+    CONSTRAINT game_jam_entries_game_id_fkey     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_entries_jam_id_fkey      FOREIGN KEY (jam_id) REFERENCES game_jams(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_entries_submitted_fkey   FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX game_jam_entries_jam_idx ON game_jam_entries (jam_id, created_at);
+
+CREATE TABLE game_jam_votes (
+    id          UUID DEFAULT gen_random_uuid() NOT NULL,
+    jam_id      UUID NOT NULL,
+    entry_id    UUID NOT NULL,
+    user_id     UUID NOT NULL,
+    created_at  TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at  TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jam_votes_pkey              PRIMARY KEY (id),
+    CONSTRAINT game_jam_votes_one_per_member    UNIQUE (jam_id, user_id),
+    CONSTRAINT game_jam_votes_entry_fkey        FOREIGN KEY (entry_id, jam_id) REFERENCES game_jam_entries(id, jam_id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_votes_jam_id_fkey       FOREIGN KEY (jam_id) REFERENCES game_jams(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_votes_user_id_fkey      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX game_jam_votes_entry_idx ON game_jam_votes (entry_id);
 
 -- =====================================================================================
 -- ENQUETES
