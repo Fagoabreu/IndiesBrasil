@@ -182,6 +182,10 @@ async function activateUserByUserId(userId) {
     "update:game_jam",
     "create:game_jam:entry",
     "create:game_jam:vote",
+    // arquivos de jogo (builds): publicar e remover binário do jogo
+    "read:game_build",
+    "create:game_build",
+    "delete:game_build",
     //boardgame permissions
     "read:boardgame",
     "read:boardgame:all",

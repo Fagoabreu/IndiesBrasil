@@ -45,7 +45,7 @@ Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migr
 - **Sessão por cookie** `httpOnly`, `sameSite=lax` e `secure` em produção. O banco guarda apenas o **hash SHA-256** do token da sessão — um dump do banco não entrega sessões prontas.
 - **Limpeza de cadastro abandonado** — conta nunca ativada, sem token válido e sem nenhum pedido de reset é anulada no próximo cadastro com os mesmos dados, liberando e-mail, CPF e username.
 - **Exclusão definitiva de conta** pelo admin, com confirmação por e-mail e decisão obrigatória sobre o estúdio do titular (apagar ou transferir).
-- **Login e logout**, com redirecionamento de volta para a página pedida.
+- **Login e logout**, com redirecionamento de volta para a página pedida (`?next=` só vale como caminho interno do site — endereço absoluto ou protocol-relative cai para a raiz).
 
 **Rotas:** `/cadastro`, `/cadastro/ativar/[token_id]`, `/cadastro/reset-password`, `/cadastro/reset-password/[token_id]`, `/login`
 
@@ -197,6 +197,8 @@ Nove abas, cada uma com seu editor:
 - **Gêneros e tags** — ver 5.6.
 - **Classificação indicativa** por questionário e **selos de monetização** — ver 5.5.
 - **Press kit** por obra, com factsheet, descrição em níveis, mídia, equipe e contato de imprensa.
+- **Arquivos do jogo (builds)**: o estúdio publica o instalador por plataforma — Windows, macOS, Linux, Android e pacote web — e o arquivo vai do navegador direto para o bucket (Cloudflare R2) por URL assinada; o servidor nunca toca no binário. Teto de **2 GB por arquivo** e **4 arquivos por jogo**. A publicação fica na aba **Arquivos** da edição do jogo (configurações do estúdio); o download aparece na seção **Baixar o jogo** da ficha.
+- **Download livre ou por licença**: arquivo `open` baixa para qualquer visitante; arquivo `entitled` exige licença em `game_entitlements`, concedida automaticamente na mesma transação que marca o pedido como **Pago**. Revogar a licença corta o download na hora.
 - **Edição** por quem é admin, criador ou membro ativo do estúdio.
 
 **Rotas:** `/jogos`, `/jogos/[slug]`, `/jogos/[slug]/press-kit`
@@ -458,7 +460,7 @@ Sobre a compressão de vídeo:
 ### Qualidade
 
 - **ESLint** sem erros e sem warnings para entregar.
-- **161 arquivos de teste** (unitários e de integração) cobrindo API, páginas, segurança, formatação de data, presets e regras de negócio.
+- **215 arquivos de teste** (unitários e de integração) cobrindo API, páginas, segurança, formatação de data, presets e regras de negócio.
 - **Scripts de auditoria** que falham quando CSS Module, proporção de imagem, ordem de migração ou árvore do Galene divergem do documentado.
 - **Commits em Conventional Commits**, com revisão obrigatória antes de push/merge.
 
@@ -514,7 +516,7 @@ Sobre a compressão de vídeo:
 
 - **Loja**: o módulo está completo, mas as vendas estão **desligadas** por `NEXT_PUBLIC_STORE_SALES_ENABLED`. Não há checkout nem pagamento online — o pedido é registrado e conduzido pelo estúdio.
 - **Game jam**: um voto por pessoa, sem nota por critério e sem júri; o ranking é a contagem de votos. Não há post automático de resultado nem notificação de inscrição — o acompanhamento é pela página da jam.
-- **Armazenamento de jogo**: a jam inscreve um jogo que já está no catálogo; a plataforma continua **não hospedando** build nem instalador (`assets.external_url` aponta para fora).
+- **Armazenamento de jogo**: o instalador **já é hospedado** — builds por plataforma, com teto de 2 GB por arquivo e 4 por jogo, enviados direto ao bucket por URL assinada. O que falta é o **player no navegador**: o pacote `web` (HTML5/WebGL/WASM) fica guardado, mas ainda não é servido em iframe com sandbox. Assets seguem fora (`assets.external_url`). Sem bucket configurado, o driver local grava em `apps/web/.storage` — bom para `dev` e para os testes, impróprio para produção.
 - **Mensagens**: não há tempo real; a conversa atualiza por consulta a cada 15 segundos.
 - **Ajuda e suporte**: `/construcao/ajuda` e `/construcao/suporte` são páginas de "em construção".
 - **Cursos**: não há certificado nem trilha obrigatória.
@@ -528,4 +530,4 @@ Sobre a compressão de vídeo:
 
 O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. Os dois selos de estúdio (**CNPJ conferido** e **Domínio verificado**) estão no ar; a verificação de **pessoa física** segue em aberto — só pela porta da gov.br, nunca por documento. A análise das opções está em [verificacao-de-membros.md](./verificacao-de-membros.md).
 
-A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Storage de build/instalador, entitlement de compra e crowdfunding continuam parados na decisão de custo e de política de binário.
+A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Em seguida saíram o **armazenamento de build** (Cloudflare R2, sem cobrança de egress) e o **direito de download do comprador** (`game_entitlements`, concedido na mesma transação do pedido pago). Continuam em aberto o **player de build web** em iframe com sandbox, a **política de moderação de binário** (malware, DMCA e canal de remoção) e os itens de **crowdfunding** e **financiamento da rede**.

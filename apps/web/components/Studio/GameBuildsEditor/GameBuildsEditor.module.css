@@ -1,0 +1,272 @@
+/* Aba "Arquivos" (builds) da edição do jogo. */
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 8px;
+  background: var(--bgColor-default);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fgColor-default);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fgColor-muted);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+.empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--borderColor-default);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+/* ── Lista ── */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.listItem {
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 6px;
+  background: var(--bgColor-muted);
+}
+
+.itemRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.itemMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.itemName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fgColor-default);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemMeta {
+  font-size: 12px;
+  color: var(--fgColor-muted);
+}
+
+.itemTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.itemActions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.tagFree,
+.tagPaid,
+.tagPending {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.tagFree {
+  background: var(--bgColor-success-muted);
+  color: var(--fgColor-success);
+}
+
+.tagPaid {
+  background: var(--bgColor-attention-muted);
+  color: var(--fgColor-attention);
+}
+
+/* `pending` não é erro nem aviso: é um envio em curso que ainda não vale como
+   download. Cinza neutro diz "espere" sem sugerir que algo falhou. */
+.tagPending {
+  background: var(--bgColor-neutral-muted);
+  color: var(--fgColor-muted);
+}
+
+/* ── Formulário ── */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borderColor-muted);
+}
+
+.formTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fgColor-default);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fgColor-default);
+}
+
+.input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px rgba(var(--brand-rgb-primary), 0.15);
+}
+
+.fileInput {
+  width: 100%;
+  font-size: 13px;
+  color: var(--fgColor-default);
+}
+
+.fileInput:disabled {
+  color: var(--fgColor-muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btnPrimary,
+.btnSecondarySmall,
+.btnDangerSmall {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btnPrimary {
+  padding: 7px 16px;
+  border: 1px solid var(--brand-primary);
+  background: var(--brand-primary);
+  color: #fff;
+  font-size: 13px;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: var(--brand-secondary);
+  border-color: var(--brand-secondary);
+}
+
+.btnSecondarySmall {
+  padding: 4px 10px;
+  border: 1px solid var(--borderColor-default);
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+  font-size: 12px;
+}
+
+.btnSecondarySmall:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+.btnDangerSmall {
+  padding: 4px 10px;
+  border: 1px solid var(--borderColor-danger-muted);
+  background: transparent;
+  color: var(--fgColor-danger);
+  font-size: 12px;
+}
+
+.btnDangerSmall:hover:not(:disabled) {
+  background: var(--bgColor-danger-muted);
+}
+
+.btnPrimary:disabled,
+.btnSecondarySmall:disabled,
+.btnDangerSmall:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

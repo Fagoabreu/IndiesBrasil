@@ -15,6 +15,8 @@ import GooglePlayCard from "@/components/StoreLinks/GooglePlayCard";
 import { ogImageSizeFromPreset, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { formatAiLevelName } from "@/lib/ai-usage";
 import { formatDateBR } from "@/lib/dateFormat";
+import { formatBytesPtBr } from "@/lib/bytes";
+import { BUILD_ACCESS, BUILD_STATUS, buildPlatformLabel } from "@/lib/gameBuilds";
 import { googlePlayPackageId, storeCtaLabel } from "@/lib/storeLinks";
 import { breadcrumbList, graph, videoGame } from "@/lib/structured-data";
 
@@ -141,6 +143,10 @@ export default function GamePage({ initialGame, siteUrl }) {
   const displayItchEmbedUrl = itchWidget && itchWidget.storeUrl === itchStoreUrl ? itchWidget.embedUrl : null;
   const [activeTab, setActiveTab] = useState("overview");
   const [analisesList, setAnalisesList] = useState(null); // {gameId, data} | null
+  // Arquivos publicados pelo estúdio. A rota devolve só `ready` para quem não
+  // administra o jogo — o `status` continua na lista porque o dono, olhando a
+  // própria página, vê o envio em curso.
+  const [builds, setBuilds] = useState([]);
   const displayAnalisesList = analisesList && analisesList.gameId === gameData?.id ? analisesList.data : null;
   const analisesLoading = displayAnalisesList === null && !!gameData?.id;
 
@@ -228,6 +234,33 @@ export default function GamePage({ initialGame, siteUrl }) {
     };
   }, [gameData?.id]);
 
+  /**
+   * Arquivos do jogo, buscados no cliente.
+   *
+   * Fora do `getServerSideProps` de propósito: a lista depende de sessão
+   * (`can_manage` inclui os `pending`), e o SSR desta página é compartilhado
+   * entre visitantes. Falha em silêncio deixa a seção fora do HTML, que é o
+   * certo — sem arquivos publicados a página fica igual.
+   */
+  useEffect(() => {
+    const gameSlug = gameData?.slug;
+    if (!gameSlug) return;
+    let cancelled = false;
+
+    fetch(`/api/v1/games/${encodeURIComponent(gameSlug)}/builds`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : { builds: [] }))
+      .then((data) => {
+        if (!cancelled) setBuilds(Array.isArray(data?.builds) ? data.builds : []);
+      })
+      .catch(() => {
+        if (!cancelled) setBuilds([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gameData?.slug]);
+
   async function handleFollow() {
     if (!user) {
       router.push("/login");
@@ -257,6 +290,10 @@ export default function GamePage({ initialGame, siteUrl }) {
   if (!gameData) return null;
 
   const { viewer } = gameData;
+
+  // Só `ready` vira botão: `pending` é envio ainda no navegador (o dono vê a
+  // linha na lista da própria página, mas ela não é download).
+  const downloadBuilds = builds.filter((build) => build.status === BUILD_STATUS.ready);
 
   const coverImage = gameData.banner_url || gameData.cover_url;
   const canonicalUrl = `${siteUrl}/jogos/${slug}`;
@@ -561,6 +598,38 @@ export default function GamePage({ initialGame, siteUrl }) {
                           );
                         })}
                       </div>
+                    </section>
+                  )}
+
+                  {/* Arquivos para baixar */}
+                  {downloadBuilds.length > 0 && (
+                    <section className={styles.section}>
+                      <h2 className={styles.sectionTitle}>Baixar o jogo</h2>
+                      <ul className={styles.downloadList}>
+                        {downloadBuilds.map((build) => {
+                          const needsLicense = build.access === BUILD_ACCESS.entitled;
+                          // Sem sessão, "só para quem comprou" não pode virar um
+                          // clique que devolve JSON de erro na tela: o botão leva
+                          // ao login e volta para cá.
+                          const requiresLogin = needsLicense && !user;
+                          const href = requiresLogin ? `/login?next=${encodeURIComponent(`/jogos/${slug}`)}` : `/api/v1/builds/${build.id}/download`;
+
+                          return (
+                            <li key={build.id} className={styles.downloadRow}>
+                              <div className={styles.downloadInfo}>
+                                <span className={styles.downloadPlatform}>{buildPlatformLabel(build.platform)}</span>
+                                <span className={styles.downloadMeta}>
+                                  {build.file_name} · {formatBytesPtBr(build.size_bytes)}
+                                  {needsLicense ? " · liberado para quem comprou" : ""}
+                                </span>
+                              </div>
+                              <a className={styles.downloadButton} href={href}>
+                                {requiresLogin ? "Entrar para baixar" : "Baixar"}
+                              </a>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </section>
                   )}
 

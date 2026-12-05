@@ -6,6 +6,7 @@ import organization from "./organization.js";
 import user from "./user.js";
 import uploadedImages from "./uploadedImages.js";
 import notification from "./notification.js";
+import gameEntitlement from "./gameEntitlement.js";
 import email from "infra/email";
 import storeOrderReceivedEmailTemplate from "lib/email/templates/storeOrderReceivedEmail";
 import storeOrderUpdatedEmailTemplate from "lib/email/templates/storeOrderUpdatedEmail";
@@ -565,6 +566,14 @@ async function updateOrder(orderId, userId, data) {
       values: [status, deliveryCostValue, deliveryDeadlineValue, total, orderId],
     });
     await createOrderEvent(client, orderId, status, note?.trim() || null, userId);
+
+    // Pedido pago é a única origem automática de licença de download: o produto
+    // digital aponta para o jogo (`store_products.game_id`) e o comprador passa
+    // a poder baixar. Dentro da transação de propósito — se a licença falhar, o
+    // status não avança, e não existe o estado "pago, mas sem direito".
+    if (status === "paid") {
+      await gameEntitlement.grantForPaidOrder({ ...order, id: orderId }, client);
+    }
   });
 
   try {

@@ -30,6 +30,7 @@ import AiUsageModal from "@/components/AiUsageModal";
 import InviteMemberField from "@/components/Studio/InviteMemberField";
 import AssetEditor from "@/components/Studio/AssetEditor/AssetEditor";
 import StudioServicesEditor from "@/components/Studio/StudioServicesEditor/StudioServicesEditor";
+import GameBuildsEditor from "@/components/Studio/GameBuildsEditor/GameBuildsEditor";
 import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { normalizeMemberQuery } from "@/context/dataHooks/UseUserSuggest";
 import { MAX_GAME_GENRES, normalizeSelection } from "@/lib/gameGenres";
@@ -2244,6 +2245,7 @@ export default function ConfiguracoesPage() {
                                 { id: "info", label: "Informações" },
                                 { id: "media", label: "Mídia" },
                                 { id: "distribution", label: "Lojas" },
+                                { id: "builds", label: "Arquivos" },
                               ].map((t) => (
                                 <button
                                   key={t.id}
@@ -2659,6 +2661,16 @@ export default function ConfiguracoesPage() {
                                 </fieldset>
                               </>
                             )}
+
+                            {/*
+                              Arquivos do jogo. O componente vive dentro deste
+                              `<form>`, mas não abre um `<form>` próprio: um
+                              aninhado é descartado pelo navegador ao interpretar
+                              o HTML do SSR, e a hidratação divergiria. O envio
+                              tem fluxo próprio — pedir URL, `PUT` no bucket,
+                              confirmar.
+                            */}
+                            {activeGameTab === "builds" && <GameBuildsEditor gameSlug={g.slug} />}
 
                             {editGameMsg.text && <StatusMessageComponent type={editGameMsg.type} message={editGameMsg.text} />}
 

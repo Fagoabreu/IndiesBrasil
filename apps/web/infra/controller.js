@@ -172,6 +172,10 @@ const ANONYMOUS_FEATURES = Object.freeze([
   "read:course:rating",
   "read:course:comment",
   "read:store",
+  // Arquivos de jogo: o visitante precisa ver que existe download na ficha e
+  // pedi-lo. Quem pode baixar **cada** arquivo (`open`/`entitled`) é decisão do
+  // model, não desta lista — a licença mora em `game_entitlements`.
+  "read:game_build",
 ]);
 
 /** Usuário anônimo no formato que `authorization.can` exige (só `features`). */

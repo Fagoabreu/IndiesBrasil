@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { Heading, Button, FormControl, TextInput, Stack, Spinner } from "@primer/react";
 import { useUser } from "@/context/UserContext";
 import { desktopReturnPath } from "@/lib/desktop-authorization";
+import { loginReturnPath } from "@/lib/loginReturn";
 import styles from "./Login.module.css";
 import StatusMessageComponent from "@/components/StatusMessage/StatusMessageComponent";
 
@@ -33,7 +34,12 @@ export default function Login() {
 
       if (response.ok) {
         await fetchUser();
-        router.push(desktopReturnPath(router.query.desktopReturn));
+        // `desktopReturn` vem primeiro: é o fluxo do aplicativo e o endereço é
+        // reconstruído a partir de um pedido validado. `next` é o caminho de
+        // volta de quem só foi interrompido por falta de sessão (o botão de
+        // baixar um arquivo do jogo, por exemplo).
+        const desktopReturn = desktopReturnPath(router.query.desktopReturn);
+        router.push(desktopReturn !== "/" ? desktopReturn : loginReturnPath(router.query.next));
         return;
       }
 
