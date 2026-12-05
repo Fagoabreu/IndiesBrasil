@@ -11,6 +11,7 @@ import ContentEngagement from "@/components/ContentEngagement/ContentEngagement"
 import PressKitButton from "@/components/PressKit/PressKitButton";
 import { ogImageSizeFromPreset, SITE_NAME } from "@/lib/seo";
 import { formatAiLevelName } from "@/lib/ai-usage";
+import { formatDateBR } from "@/lib/dateFormat";
 import { book as bookStructuredData, breadcrumbList, graph } from "@/lib/structured-data";
 
 import styles from "./book.module.css";
@@ -244,9 +245,7 @@ export default function BookPage({ initialBook, siteUrl }) {
                 {bookData.release_date && (
                   <div className={styles.heroMetaRow}>
                     <dt className={styles.heroMetaLabel}>Lançamento</dt>
-                    <dd className={styles.heroMetaValue}>
-                      {new Date(bookData.release_date).toLocaleDateString("pt-BR", { year: "numeric", month: "long" })}
-                    </dd>
+                    <dd className={styles.heroMetaValue}>{formatDateBR(bookData.release_date, { year: "numeric", month: "long" })}</dd>
                   </div>
                 )}
                 {bookData.studio_name && (

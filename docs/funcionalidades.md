@@ -2,7 +2,7 @@
 
 Inventário completo da aplicação, organizado por módulo. Serve como referência para apresentação, onboarding de equipe e planejamento de produto.
 
-> Rotas e comportamentos conferidos no código em 13/11/2026. Os números do projeto mudam com o tempo; as contagens abaixo são um retrato dessa data.
+> Rotas e comportamentos conferidos no código em 05/12/2026. Os números do projeto mudam com o tempo; as contagens abaixo são um retrato dessa data.
 >
 > Para gravar a apresentação, use o [roteiro do vídeo](./roteiro-video.md).
 
@@ -26,12 +26,12 @@ A Jogos Social é o portal da comunidade de desenvolvimento de jogos independent
 
 | Item                      | Quantidade |
 | ------------------------- | ---------- |
-| Páginas (fora da API)     | 80         |
-| Rotas de API              | 176        |
-| Arquivos em `models/`     | 44         |
-| Migrações de banco        | 101        |
-| Arquivos em `components/` | 95         |
-| Arquivos de teste         | 161        |
+| Páginas (fora da API)     | 90         |
+| Rotas de API              | 201        |
+| Arquivos em `models/`     | 52         |
+| Migrações de banco        | 114        |
+| Arquivos em `components/` | 109        |
+| Arquivos de teste         | 219        |
 
 Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migrate`, Cloudinary para imagens, Galene para webconferência e `ffmpeg.wasm` para compressão de vídeo no cliente.
 
@@ -45,7 +45,7 @@ Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migr
 - **Sessão por cookie** `httpOnly`, `sameSite=lax` e `secure` em produção. O banco guarda apenas o **hash SHA-256** do token da sessão — um dump do banco não entrega sessões prontas.
 - **Limpeza de cadastro abandonado** — conta nunca ativada, sem token válido e sem nenhum pedido de reset é anulada no próximo cadastro com os mesmos dados, liberando e-mail, CPF e username.
 - **Exclusão definitiva de conta** pelo admin, com confirmação por e-mail e decisão obrigatória sobre o estúdio do titular (apagar ou transferir).
-- **Login e logout**, com redirecionamento de volta para a página pedida.
+- **Login e logout**, com redirecionamento de volta para a página pedida (`?next=` só vale como caminho interno do site — endereço absoluto ou protocol-relative cai para a raiz).
 
 **Rotas:** `/cadastro`, `/cadastro/ativar/[token_id]`, `/cadastro/reset-password`, `/cadastro/reset-password/[token_id]`, `/login`
 
@@ -158,6 +158,8 @@ Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migr
 - **Relacionamentos entre estúdios** (parceiro, distribuidora, publicadora, incubadora, investidora, cooperativa, coletivo e outros), com solicitação e aceite entre as partes.
 - **Página do estúdio** com abas Perfil, Postagens, Mensagens e Notificações (as duas últimas só para a equipe).
 - **Painéis do perfil do estúdio**: Sobre, História, Ao Vivo, Streaming, Jogos, Jogos de Tabuleiro, Livros e Quadrinhos, Assets, Endereço, Contatos, Serviços, CNPJ, Informações, Membros e Relacionamentos.
+- **Selo "CNPJ conferido"**: pedido pela administração do estúdio, conferido na fila `/admin/verificacoes`, com revogação motivada e prazo de 12 meses. O selo é derivado da prova (não um booleano): trocar o CNPJ derruba o selo sozinho.
+- **Selo "Domínio verificado"**: o estúdio publica um registro `TXT` em `_jogosocial.<domínio do site>` e a conferência é automática, com prazo de 6 meses. Trocar o site derruba o selo. Os dois selos aparecem na ficha, no press kit e no card do diretório.
 - **QR Code do estúdio** para cartão, estande ou slide.
 - **Atalhos de gestão** no cabeçalho: configurações, eventos, reuniões, loja, pedidos e press kit. Os atalhos de loja e pedidos ficam desabilitados quando as vendas estão desligadas.
 - **Escolher estúdio** quando a pessoa participa de mais de um, antes de publicar.
@@ -172,7 +174,7 @@ Nove abas, cada uma com seu editor:
 
 | Aba               | O que faz                                                          |
 | ----------------- | ------------------------------------------------------------------ |
-| **Perfil**        | Dados, descrição, história e endereço                              |
+| **Perfil**        | Dados, descrição, história, endereço, site e selos do estúdio      |
 | **Equipe**        | Membros, papéis e convites                                         |
 | **Contatos**      | Canais e redes sociais                                             |
 | **Jogos**         | Cadastro de jogos digitais (informações, mídia e lojas)            |
@@ -195,9 +197,14 @@ Nove abas, cada uma com seu editor:
 - **Gêneros e tags** — ver 5.6.
 - **Classificação indicativa** por questionário e **selos de monetização** — ver 5.5.
 - **Press kit** por obra, com factsheet, descrição em níveis, mídia, equipe e contato de imprensa.
+- **Arquivos do jogo (builds)**: o estúdio publica o instalador por plataforma — Windows, macOS, Linux, Android e pacote web — e o arquivo vai do navegador direto para o bucket (Cloudflare R2) por URL assinada; o servidor nunca toca no binário. Teto de **2 GB por arquivo** e **4 arquivos por jogo**. A publicação fica na aba **Arquivos** da edição do jogo (configurações do estúdio); o download aparece na seção **Baixar o jogo** da ficha.
+- **Download livre ou por licença**: arquivo `open` baixa para qualquer visitante; arquivo `entitled` exige licença em `game_entitlements`, concedida automaticamente na mesma transação que marca o pedido como **Pago**. Revogar a licença corta o download na hora.
+- **Arquivo retirado do ar**: um build denunciado e bloqueado pela moderação (`target_type = game_build`) sai da seção **Baixar o jogo** e o download responde `404` — para visitante, para quem comprou e para o estúdio. O objeto continua no bucket, então revogar o bloqueio devolve o arquivo; apagar o build é que remove de vez, com as denúncias e bloqueios que apontavam para ele. O estúdio continua vendo o arquivo na aba **Arquivos**, com o selo **Retirado do ar**, em vez de o arquivo sumir sem explicação.
+- **Jogar no navegador** (pacote `web`): na confirmação do envio o zip é aberto no servidor e cada arquivo vira um objeto no storage, com um manifesto ao lado dizendo qual é a página de entrada — o `index.html` precisa estar na **raiz** do zip. O botão **Jogar no navegador** aparece na seção **Baixar o jogo** para o build web já publicado e abre `/jogos/[slug]/jogar?build=<id>`, com o jogo num `iframe` de `sandbox` **sem** `allow-same-origin`: o build não lê cookie, não alcança a sessão de quem joga e não chama a API. Cada arquivo é autorizado por um token assinado no **caminho** da URL (validade de 2 horas), herdado pelos caminhos relativos do HTML, e o bloqueio da moderação é reconferido **a cada arquivo** — takedown não espera o token expirar. Teto do pacote web: **100 MB** comprimido, **400 MB** descomprimido e **4.000 arquivos**.
+- **Publicação por CI (token de build)**: a esteira publica sozinha, sem navegador e **sem o arquivo passar pelo servidor**. Na aba **Arquivos** o estúdio gera um **token do jogo** (mostrado uma única vez; o banco guarda só o hash), cola no secret do repositório e o pipeline usa `Authorization: Bearer` nas mesmas rotas do envio manual: `POST /api/v1/games/[slug]/builds`, `PUT` na URL assinada e `POST .../builds/[build_id]/confirm`. O token vale **só para aquele jogo**, cobre apenas esses dois passos — **não apaga arquivo nem gera outro token** —, aparece como **um por jogo** (gerar de novo revoga o anterior) e registra o **último uso**; se quem o emitiu deixar de administrar o jogo, ele para de valer sozinho. O envio aceita `source_tag` e `source_commit`, que aparecem na lista de arquivos como procedência (`v1.2.0 · a1b2c3d`). Workflow pronto para copiar: **`docs/ci/github-actions-build.yml`**.
 - **Edição** por quem é admin, criador ou membro ativo do estúdio.
 
-**Rotas:** `/jogos`, `/jogos/[slug]`, `/jogos/[slug]/press-kit`
+**Rotas:** `/jogos`, `/jogos/[slug]`, `/jogos/[slug]/press-kit`, `/jogos/[slug]/jogar`
 
 ### 5.2 Jogos de mesa
 
@@ -301,9 +308,12 @@ Nove abas, cada uma com seu editor:
 - **RSVP em três estados** (vou, talvez, não vou), com contadores, além de confirmação de presença de estúdios.
 - **Posts vinculados** ao evento, com criação direta na página para quem organiza. A listagem usa o **mesmo card do feed** (imagem, embed, enquete, curtidas e comentários) e cada post tem link para a página dele.
 - **Página do evento** com endereço e mapa do local, links e contadores de presença.
+- **Sistema de game jam** ligado a um evento do tipo _Game Jam_: tema, regras e três prazos (abertura, fecho das inscrições, fecho da votação). A fase é derivada dos prazos — não existe campo de status para ficar para trás.
+- **Inscrição de jogos** por quem administra a obra, **um voto por pessoa** por jam (o voto troca, não acumula) e **ranking** com contagem só depois do fecho da votação. Ninguém vota no próprio jogo.
+- **Resultado no feed**: quem organiza publica o anúncio depois do fecho da votação, e o post sai com pódio (medalha, posição e votos), totais da jam e link do ranking — texto montado do ranking, não digitado. Publicar de novo devolve o mesmo post; votação aberta, jam cancelada ou jam sem inscrição recusam com 400.
 - **Sitemap** inclui apenas eventos públicos e publicados; rascunho e evento privado ficam de fora.
 
-**Rotas:** `/agenda`, `/agenda/criar`, `/agenda/[id]`, `/agenda/[id]/editar`
+**Rotas:** `/agenda`, `/agenda/criar`, `/agenda/[id]`, `/agenda/[id]/editar`, `/game-jams`, `/game-jams/[slug]`, `/game-jams/nova?event=[id]`
 
 ---
 
@@ -400,7 +410,8 @@ Sobre a compressão de vídeo:
 ## 13. Administração e moderação
 
 - **Fila de denúncias** com resolução: validar (impacta reputação positivamente) ou arquivar (penaliza).
-- **Moderação de conteúdo** por tipo de alvo: post, usuário, estúdio, jogo, jogo de mesa, livro, asset e conversa.
+- **Moderação de conteúdo** por tipo de alvo: post, usuário, estúdio, jogo, jogo de mesa, livro, asset, conversa e arquivo de jogo (build).
+- **Bloqueio de arquivo de jogo** derruba o build da lista pública, do download (`404`) e do player (`404` em cada arquivo do pacote web) sem apagar o objeto no bucket; revogar devolve o arquivo, e apagar o build limpa as denúncias e bloqueios que apontavam para ele.
 - **Leitura de conversas denunciadas** em modo somente leitura, restrita a administradores.
 - **Congelamento de conversa** — os dois lados leem o histórico, ninguém escreve.
 - **Catálogos**:
@@ -454,7 +465,7 @@ Sobre a compressão de vídeo:
 ### Qualidade
 
 - **ESLint** sem erros e sem warnings para entregar.
-- **161 arquivos de teste** (unitários e de integração) cobrindo API, páginas, segurança, formatação de data, presets e regras de negócio.
+- **219 arquivos de teste** (unitários e de integração) cobrindo API, páginas, segurança, formatação de data, presets e regras de negócio.
 - **Scripts de auditoria** que falham quando CSS Module, proporção de imagem, ordem de migração ou árvore do Galene divergem do documentado.
 - **Commits em Conventional Commits**, com revisão obrigatória antes de push/merge.
 
@@ -478,6 +489,7 @@ Sobre a compressão de vídeo:
 | `/analises`            | Análises e reviews                                                                                                                                                                                                                   |
 | `/estudos`             | Cursos                                                                                                                                                                                                                               |
 | `/agenda`              | Agenda de eventos                                                                                                                                                                                                                    |
+| `/game-jams`           | Game jams: fase, tema, prazos e jogos inscritos                                                                                                                                                                                      |
 | `/streams`             | Streams ao vivo                                                                                                                                                                                                                      |
 | `/servicos`            | Diretório de serviços                                                                                                                                                                                                                |
 | `/presskit`            | Press kit oficial da plataforma                                                                                                                                                                                                      |
@@ -495,6 +507,7 @@ Sobre a compressão de vídeo:
 | `/estudios/novo`                   | Criar estúdio            |
 | `/estudios/[slug]/configuracoes`   | Nove abas de gestão      |
 | `/estudios/[slug]/reunioes`        | Reuniões do estúdio      |
+| `/game-jams/nova?event=[id]`       | Abrir a jam de um evento |
 | `/loja/pedidos`                    | Meus pedidos             |
 | `/servicos/sugerir`                | Sugerir serviço          |
 
@@ -507,6 +520,8 @@ Sobre a compressão de vídeo:
 ## 16. Limites atuais
 
 - **Loja**: o módulo está completo, mas as vendas estão **desligadas** por `NEXT_PUBLIC_STORE_SALES_ENABLED`. Não há checkout nem pagamento online — o pedido é registrado e conduzido pelo estúdio.
+- **Game jam**: um voto por pessoa, sem nota por critério e sem júri; o ranking é a contagem de votos. O resultado vira **post no feed** quando quem organiza publica (`POST /api/v1/game-jams/[slug]/results`) — não é automático: o anúncio espera a apuração, não o relógio. Não há notificação de inscrição nem de resultado — o acompanhamento é pela página da jam.
+- **Armazenamento de jogo**: o instalador **é hospedado** — builds por plataforma, com teto de 2 GB por arquivo e 4 por jogo, enviados direto ao bucket por URL assinada — e o pacote **web roda no navegador**, servido arquivo por arquivo a partir do manifesto gravado na confirmação. Arquivo denunciado pode ser **retirado do ar** pela moderação (`game_build`): sai da lista, do download e do player, com o objeto preservado no bucket para o bloqueio ser reversível. **Limites do player**: sem `allow-same-origin`, jogo que salva só em `localStorage`/`IndexedDB` perde o progresso entre sessões; o pacote passa pelo app (o download não passa), então banda do player é banda nossa — daí o teto de 100 MB e a ideia de, num futuro próximo, servir o pacote extraído direto do bucket com URL assinada por arquivo; e o `iframe` não habilita `SharedArrayBuffer`, então jogos com threads/WASM multithread não sobem. Assets seguem fora (`assets.external_url`). Sem bucket configurado, o driver local grava em `apps/web/.storage` — bom para `dev` e para os testes, impróprio para produção. E ainda não há **política escrita** de remoção do binário: malware, DMCA e um canal público para quem detém os direitos. A publicação por CI usa **um token por jogo** — não há tokens separados por ambiente ou por repositório —, e a plataforma não avisa o repositório quando um envio falha: quem conta a história é o log do próprio pipeline e o `last_used_at` na aba **Arquivos**.
 - **Mensagens**: não há tempo real; a conversa atualiza por consulta a cada 15 segundos.
 - **Ajuda e suporte**: `/construcao/ajuda` e `/construcao/suporte` são páginas de "em construção".
 - **Cursos**: não há certificado nem trilha obrigatória.
@@ -518,4 +533,6 @@ Sobre a compressão de vídeo:
 
 ## 17. Próximos passos
 
-O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. O único item aberto da fase atual — verificação de membros — tem a análise das três opções possíveis em [verificacao-de-membros.md](./verificacao-de-membros.md).
+O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. Os dois selos de estúdio (**CNPJ conferido** e **Domínio verificado**) estão no ar; a verificação de **pessoa física** segue em aberto — só pela porta da gov.br, nunca por documento. A análise das opções está em [verificacao-de-membros.md](./verificacao-de-membros.md).
+
+A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Em seguida saíram o **armazenamento de build** (Cloudflare R2, sem cobrança de egress), o **direito de download do comprador** (`game_entitlements`, concedido na mesma transação do pedido pago), o **player de build web** — o pacote `web` é aberto na confirmação do envio, servido arquivo por arquivo a partir de um manifesto e rodado num `iframe` de `sandbox` que não enxerga a sessão de quem joga — e o **resultado da jam no feed**: o organizador publica o ranking como post, com pódio, totais e link, e o anúncio é único por jam. O **binário denunciado** também já pode ser retirado do ar: `game_build` entrou como tipo de alvo da moderação, com bloqueio reversível e o objeto preservado no bucket — o arquivo sai da lista, do download e do player, e revogar devolve. Continuam em aberto a **política escrita** de remoção do binário (malware, DMCA e canal público para titulares), a **integração com Git** (push vira build publicado) e os itens de **crowdfunding** e **financiamento da rede**.

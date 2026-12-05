@@ -1,9 +1,11 @@
 import React, { useState } from "react";
+import PropTypes from "prop-types";
 import { useRouter } from "next/router";
 import { Heading, Button, FormControl, TextInput, Select, Stack, Spinner, ProgressBar, IconButton } from "@primer/react";
 import { EyeIcon, EyeClosedIcon } from "@primer/octicons-react";
 import PasswordRule from "@/components/PasswordRule.js";
 import { isValidCpf, maskCpfInput, normalizeCpf } from "@/lib/cpf";
+import { siteCivilDate } from "@/lib/dateFormat";
 import styles from "./Cadastro.module.css";
 import StatusMessageComponent from "@/components/StatusMessage/StatusMessageComponent";
 
@@ -16,7 +18,7 @@ const FIELD_KEYS = Object.freeze({
   confirmPass: "confirmPass",
 });
 
-export default function Cadastro() {
+export default function Cadastro({ currentYear }) {
   const router = useRouter();
 
   // form fields
@@ -314,8 +316,14 @@ export default function Cadastro() {
                     <Select.Option value="" disabled>
                       Ano
                     </Select.Option>
-                    {Array.from({ length: new Date().getFullYear() - 1899 }, (_, i) => {
-                      const y = String(new Date().getFullYear() - i);
+                    {/* O ano que fecha a lista vem do servidor (`getServerSideProps`
+                        abaixo): lido aqui com `new Date().getFullYear()`, ele divergia
+                        entre o HTML (contentor em UTC) e a hidratação (navegador em
+                        BRT) nas últimas três horas de 31 de dezembro — e não como
+                        texto, mas como **estrutura**: um `<option>` a mais e todas as
+                        opções deslocadas. */}
+                    {Array.from({ length: currentYear - 1899 }, (_, i) => {
+                      const y = String(currentYear - i);
                       return (
                         <Select.Option key={y} value={y}>
                           {y}
@@ -425,4 +433,25 @@ export default function Cadastro() {
       </div>
     </div>
   );
+}
+
+Cadastro.propTypes = {
+  /** Ano corrente no fuso do site, calculado no servidor (`getServerSideProps`). */
+  currentYear: PropTypes.number.isRequired,
+};
+
+/**
+ * O ano que fecha a lista de nascimento vem do servidor.
+ *
+ * `new Date().getFullYear()` no corpo do render divergia entre o HTML (contentor
+ * em UTC) e a hidratação (navegador em BRT) nas últimas três horas de 31 de
+ * dezembro — e ali a diferença é **estrutural**, não de texto: a lista saía com
+ * um `<option>` a mais e todas as opções deslocadas, o que o React não remenda.
+ * Com o valor por prop, os dois lados geram a mesma lista. Ver `siteCivilDate`
+ * em `lib/dateFormat.js`.
+ */
+export async function getServerSideProps() {
+  const today = siteCivilDate();
+
+  return { props: { currentYear: today.year } };
 }

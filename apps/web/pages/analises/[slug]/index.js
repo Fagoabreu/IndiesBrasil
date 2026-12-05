@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useUser } from "@/context/UserContext";
 import SeoHead from "@/components/SeoHead";
 import { ogImageSizeFromPreset, SITE_NAME, SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 import { breadcrumbList, graph, review as reviewStructuredData } from "@/lib/structured-data";
 import styles from "./analise.module.css";
 
@@ -254,7 +255,7 @@ export default function AnalisePage({ initialAnalise }) {
               <div className={styles.authorText}>
                 <span className={styles.authorName}>Por {analise.author_username}</span>
                 <span className={styles.publishDate}>
-                  {new Date(analise.published_at).toLocaleDateString("pt-BR", {
+                  {formatDateBR(analise.published_at, {
                     day: "numeric",
                     month: "long",
                     year: "numeric",

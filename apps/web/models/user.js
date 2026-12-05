@@ -461,6 +461,10 @@ async function purgeByEmail(email, { performedByUserId, studioAction, confirmStu
     await client.query({ text: `DELETE FROM reports WHERE target_type = 'user' AND target_id = $1::text`, values: [target.id] });
     await client.query({ text: `DELETE FROM moderation_actions WHERE target_type = 'user' AND target_id = $1::text`, values: [target.id] });
 
+    // Selos da conta: `target_id` é uuid sem FK (tabela polimórfica), então a
+    // linha sobreviveria apontando para uma conta que deixou de existir.
+    await client.query({ text: `DELETE FROM verifications WHERE target_type = 'user' AND target_id = $1`, values: [target.id] });
+
     // `sessions` e `user_activation_tokens` foram criadas sem FK para `users`
     // (ver `annulAbandonedRegistrations`), então a limpeza é explícita.
     const removedSessions = await client.query({

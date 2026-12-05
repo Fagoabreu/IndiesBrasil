@@ -1,16 +1,11 @@
 import PropTypes from "prop-types";
 import { ClockIcon, MailIcon, PersonIcon } from "@primer/octicons-react";
+import { formatDateTimeBR, SHORT_DATE_TIME } from "@/lib/dateFormat";
 import styles from "./InactiveMemberRow.module.css";
 
-function formatDateTime(value) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+/** Carimbo curto do painel; "—" para conta sem o campo preenchido. */
+function formatMoment(value) {
+  return formatDateTimeBR(value, SHORT_DATE_TIME) || "—";
 }
 
 /**
@@ -38,14 +33,14 @@ export default function InactiveMemberRow({ member }) {
 
       <div className={styles.dates}>
         <span className={styles.dateLabel}>Cadastro</span>
-        <span className={styles.dateValue}>{formatDateTime(member.created_at)}</span>
+        <span className={styles.dateValue}>{formatMoment(member.created_at)}</span>
       </div>
 
       <div className={styles.dates}>
         <span className={styles.dateLabel}>
           <ClockIcon size={12} /> Token expirou
         </span>
-        <span className={styles.dateValue}>{formatDateTime(member.activation_expires_at)}</span>
+        <span className={styles.dateValue}>{formatMoment(member.activation_expires_at)}</span>
       </div>
 
       <div className={styles.flags}>

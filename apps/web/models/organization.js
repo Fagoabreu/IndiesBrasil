@@ -35,6 +35,54 @@ const SERVICES_AGG = `COALESCE((
   WHERE os.org_id = o.id
 ), '[]'::json) AS services`;
 
+/**
+ * Selo "CNPJ conferido" derivado da tabela `verifications`.
+ *
+ * Derivado, e não uma coluna em `organizations`, porque um booleano não diz
+ * quem conferiu, quando nem com que base — e porque booleano e tabela divergem
+ * em silêncio na primeira revogação feita só num dos dois lugares.
+ *
+ * A comparação com o CNPJ **atual** é o que invalida o selo sozinho quando o
+ * estúdio troca o número depois de aprovado: a prova é do número antigo.
+ */
+const CNPJ_VERIFIED_SQL = `EXISTS (
+  SELECT 1
+  FROM verifications v
+  WHERE v.target_type = 'organization'
+    AND v.target_id   = o.id
+    AND v.kind        = 'cnpj'
+    AND v.status      = 'approved'
+    AND (v.expires_at IS NULL OR v.expires_at > now())
+    AND v.evidence    = regexp_replace(upper(COALESCE(o.cnpj, '')), '[^A-Z0-9]', '', 'g')
+) AS cnpj_verified`;
+
+/**
+ * Selo "Domínio verificado", derivado da mesma tabela.
+ *
+ * A normalização do site é feita aqui em SQL porque a leitura pública não pode
+ * carregar as linhas de `verifications` para decidir em JS. Ela reproduz
+ * `normalizeDomain` (`lib/verification.js`): tira esquema, caminho, porta e o
+ * `www.` — a mesma regra que gerou `evidence` no pedido. Se as duas
+ * divergirem, o selo some da listagem sem sumir da ficha; por isso o teste de
+ * integração confere os dois lados com o mesmo site.
+ */
+const DOMAIN_VERIFIED_SQL = `EXISTS (
+  SELECT 1
+  FROM verifications v
+  WHERE v.target_type = 'organization'
+    AND v.target_id   = o.id
+    AND v.kind        = 'site_domain'
+    AND v.status      = 'approved'
+    AND (v.expires_at IS NULL OR v.expires_at > now())
+    AND v.evidence    = regexp_replace(
+          split_part(
+            split_part(regexp_replace(lower(COALESCE(o.website, '')), '^[a-z][a-z0-9+.-]*://', ''), '/', 1),
+            ':', 1
+          ),
+          '^www\\.', ''
+        )
+) AS domain_verified`;
+
 async function findAll({ page = 1, limit = 20, search = "", service = "" } = {}) {
   const offset = (page - 1) * limit;
   const results = await database.query({
@@ -49,6 +97,8 @@ async function findAll({ page = 1, limit = 20, search = "", service = "" } = {})
         u.avatar_image      AS owner_avatar_image,
         COUNT(DISTINCT of2.follower_id) AS follower_count,
         COUNT(DISTINCT om.member_id)    AS member_count,
+        ${CNPJ_VERIFIED_SQL},
+        ${DOMAIN_VERIFIED_SQL},
         ${SERVICES_AGG}
       FROM organizations o
       LEFT JOIN uploaded_images ui_logo ON ui_logo.id = o.img
@@ -134,7 +184,9 @@ async function findBySlug(slug) {
         u.avatar_image      AS owner_avatar_image,
         a.street, a.number, a.complement, a.neighborhood,
         a.city, a.state, a.zip_code, a.country,
-        COUNT(DISTINCT of2.follower_id) AS follower_count
+        COUNT(DISTINCT of2.follower_id) AS follower_count,
+        ${CNPJ_VERIFIED_SQL},
+        ${DOMAIN_VERIFIED_SQL}
       FROM organizations o
       LEFT JOIN uploaded_images ui_logo ON ui_logo.id = o.img
       LEFT JOIN uploaded_images ui_ban  ON ui_ban.id  = o.banner_image_id
@@ -173,38 +225,59 @@ async function findById(id) {
 }
 
 /**
- * Verifica se um estúdio está apto a vender na loja.
+ * O que falta para o estúdio ser elegível a vender na loja.
  *
  * Critérios (dados verificados):
  *  1. CNPJ válido (dígitos verificadores);
  *  2. Endereço completo (rua, cidade, estado e CEP);
  *  3. Ao menos um contato cadastrado.
  *
+ * Devolve os itens faltantes em linguagem de tela, e não um booleano: o selo de
+ * CNPJ usa a mesma lista para dizer **o que** falta ("Para o selo falta:
+ * endereço completo"), em vez de um "não elegível" que não orienta ninguém.
+ * `isStoreEligible` é só a pergunta booleana por cima desta lista.
+ *
  * @param {object} org Estúdio retornado por findBySlug/findById.
- * @returns {Promise<boolean>}
+ * @returns {Promise<string[]>} rótulos do que falta; vazio quando elegível.
  */
-async function isStoreEligible(org) {
-  if (!org?.id) return false;
+async function findStoreEligibilityGaps(org) {
+  if (!org?.id) return ["estúdio cadastrado"];
+
+  const gaps = [];
 
   // 1. CNPJ válido.
-  if (!org.cnpj || !isValidCnpj(org.cnpj)) return false;
+  if (!org.cnpj || !isValidCnpj(org.cnpj)) gaps.push("CNPJ válido");
 
   // 2. Endereço completo.
-  if (!org.address_id) return false;
-  const addressResult = await database.query({
-    text: `SELECT street, city, state, zip_code FROM addresses WHERE id = $1`,
-    values: [org.address_id],
-  });
-  const address = addressResult.rows[0];
-  if (!address || !address.street || !address.city || !address.state || !address.zip_code) {
-    return false;
+  if (!org.address_id) {
+    gaps.push("endereço completo (rua, cidade, estado e CEP)");
+  } else {
+    const addressResult = await database.query({
+      text: `SELECT street, city, state, zip_code FROM addresses WHERE id = $1`,
+      values: [org.address_id],
+    });
+    const address = addressResult.rows[0];
+
+    if (!address || !address.street || !address.city || !address.state || !address.zip_code) {
+      gaps.push("endereço completo (rua, cidade, estado e CEP)");
+    }
   }
 
   // 3. Ao menos um contato.
   const contacts = await findContacts(org.id);
-  if (contacts.length === 0) return false;
+  if (contacts.length === 0) gaps.push("um contato cadastrado");
 
-  return true;
+  return gaps;
+}
+
+/**
+ * Verifica se um estúdio está apto a vender na loja.
+ *
+ * @param {object} org Estúdio retornado por findBySlug/findById.
+ * @returns {Promise<boolean>}
+ */
+async function isStoreEligible(org) {
+  return (await findStoreEligibilityGaps(org)).length === 0;
 }
 
 /* =========================================================
@@ -1005,6 +1078,10 @@ async function deleteWithWorks(orgId, { client } = {}) {
 
     await runner.query({ text: `DELETE FROM reports WHERE target_type = 'studio' AND target_id = $1::text`, values: [orgId] });
     await runner.query({ text: `DELETE FROM moderation_actions WHERE target_type = 'studio' AND target_id = $1::text`, values: [orgId] });
+    // `verifications.target_id` não tem FK (tabela polimórfica): sem esta
+    // limpeza, o pedido de selo do estúdio excluído ficaria na fila do admin
+    // com nome vazio.
+    await runner.query({ text: `DELETE FROM verifications WHERE target_type = 'organization' AND target_id = $1`, values: [orgId] });
 
     const deletedOrg = await runner.query({
       text: `DELETE FROM organizations WHERE id = $1 RETURNING id, slug, name`,
@@ -1576,6 +1653,7 @@ const organization = {
   isOwner,
   resolveMemberRole,
   isStoreEligible,
+  findStoreEligibilityGaps,
   removeMember,
   setMemberRole,
   revokeMemberRole,

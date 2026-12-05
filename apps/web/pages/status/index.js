@@ -2,6 +2,7 @@ import StatusMessageComponent from "@/components/StatusMessage/StatusMessageComp
 import { Button, ButtonGroup } from "@primer/react";
 import { useState } from "react";
 import useSWR from "swr";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 
 async function fetchAPI(key) {
   const response = await fetch(key);
@@ -94,7 +95,7 @@ export default function StatusPage() {
     let updatedAtText = "Carregando...";
 
     if (!isLoading && data) {
-      updatedAtText = new Date(data.updated_at).toLocaleString("pt-BR");
+      updatedAtText = formatDateTimeBR(data.updated_at);
     }
     return (
       <>

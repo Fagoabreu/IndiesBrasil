@@ -1,0 +1,155 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--fgColor-default);
+}
+
+.hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fgColor-muted);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.section {
+  margin-bottom: 28px;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fgColor-default);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bgColor-attention-emphasis);
+  color: var(--fgColor-onEmphasis);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.emptyLine {
+  margin: 0;
+  font-size: 13px;
+  color: var(--fgColor-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--borderColor-attention-muted);
+  border-radius: 8px;
+  background: var(--bgColor-attention-muted);
+}
+
+/* Selo já concedido: mesma linha, sem o tom de "espera". */
+.itemApproved {
+  border-color: var(--borderColor-success-muted, var(--borderColor-default));
+  background: var(--bgColor-success-muted, rgba(26, 127, 55, 0.06));
+}
+
+.itemBody {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.itemName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fgColor-default);
+}
+
+.itemMeta {
+  font-size: 12px;
+  color: var(--fgColor-muted);
+}
+
+.itemCnpj {
+  font-family: var(--fontStack-monospace, monospace);
+  font-size: 13px;
+  color: var(--fgColor-default);
+}
+
+.itemNote {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fgColor-default);
+}
+
+.itemActions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 280px;
+  max-width: 100%;
+}
+
+.noteInput {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.noteInput:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px rgba(var(--brand-rgb-primary), 0.15);
+}
+
+.buttonRow {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .item {
+    align-items: stretch;
+  }
+
+  .itemActions {
+    width: 100%;
+  }
+}

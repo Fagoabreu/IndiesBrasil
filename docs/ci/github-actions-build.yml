@@ -1,0 +1,65 @@
+# Publica um build da Jogos Social a partir do GitHub.
+#
+# Copie este arquivo para `.github/workflows/publicar-build.yml` no repositório
+# do jogo e configure dois secrets em Settings → Secrets and variables → Actions:
+#
+#   INDIES_BUILD_TOKEN  token gerado na aba Arquivos do jogo (stúdio →
+#                       configurações do jogo → Arquivos → "Gerar token de build")
+#   INDIES_API_URL      endereço do site (https://jogos.social.br)
+#
+# O segredo é **do jogo**: ele publica e só. Não apaga arquivo e não gera outro
+# token, e para de valer se quem o emitiu deixar de administrar o jogo.
+#
+# O arquivo **não passa pelo servidor**: o passo 1 pede a URL pré-assinada, o
+# passo 2 envia direto ao bucket e o passo 3 confirma. É o mesmo caminho do
+# envio pela tela — o token só troca a credencial.
+name: Publicar build
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Empacotar é decisão de cada projeto (Unity, Godot, Vite, build próprio).
+      # Este exemplo supõe que o jogo pronto já esteja numa pasta chamada `dist`.
+      - name: Empacotar
+        run: |
+          cd dist
+          zip -r ../jogo.zip .
+          cd ..
+
+      - name: Publicar
+        env:
+          TOKEN: ${{ secrets.INDIES_BUILD_TOKEN }}
+          API: ${{ secrets.INDIES_API_URL }}
+          # Slug do jogo na plataforma (`/jogos/<slug>`), não o nome do repositório.
+          SLUG: meu-jogo
+          # `web` = pacote que roda no navegador; o instalador usa
+          # windows/macos/linux/android.
+          PLATFORM: web
+          ACCESS: open
+        run: |
+          set -euo pipefail
+
+          SIZE=$(stat -c%s jogo.zip)
+
+          # 1. abre o envio: a resposta traz build.id e upload.url
+          RESP=$(curl -fsS -X POST "$API/api/v1/games/$SLUG/builds" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"platform\":\"$PLATFORM\",\"file_name\":\"jogo.zip\",\"size_bytes\":$SIZE,\"access\":\"$ACCESS\",\"source_tag\":\"$GITHUB_REF_NAME\",\"source_commit\":\"$GITHUB_SHA\"}")
+
+          BUILD_ID=$(echo "$RESP" | jq -r .build.id)
+          UPLOAD_URL=$(echo "$RESP" | jq -r .upload.url)
+
+          # 2. do runner direto ao bucket — o servidor não vê os bytes
+          curl -fsS -X PUT --upload-file jogo.zip "$UPLOAD_URL"
+
+          # 3. o servidor confere o objeto (headObject) e publica
+          curl -fsS -X POST "$API/api/v1/games/$SLUG/builds/$BUILD_ID/confirm" \
+            -H "Authorization: Bearer $TOKEN"

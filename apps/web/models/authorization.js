@@ -126,6 +126,19 @@ const availableFeatures = new Set([
   "create:game_genre_suggestion",
   "create:game_tag",
 
+  //game jam
+  "read:game_jam",
+  "read:game_jam:all",
+  "create:game_jam",
+  "update:game_jam",
+  "create:game_jam:entry",
+  "create:game_jam:vote",
+
+  //arquivos de jogo (builds)
+  "read:game_build",
+  "create:game_build",
+  "delete:game_build",
+
   //boardgame
   "read:boardgame",
   "read:boardgame:all",

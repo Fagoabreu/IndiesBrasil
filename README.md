@@ -51,6 +51,12 @@ Portal da comunidade de desenvolvedores indie brasileiros. Plataforma web com fe
 - **Pedidos** com quantidade, nota do comprador e endereço de entrega (salvo ou novo); acompanhamento de status e cancelamento.
 - **E-mails automáticos** para comprador e estúdio (pedido recebido / status atualizado).
 
+### Arquivos de jogo (builds)
+
+- **Instalador por plataforma** (Windows, macOS, Linux, Android e pacote web) publicado pelo estúdio no jogo, com teto de **2 GB por arquivo** e **4 arquivos por jogo**.
+- **Upload e download direto do bucket** (Cloudflare R2) por URL assinada: o servidor confirma o objeto e grava o tamanho real, mas nunca transporta o binário.
+- **Download livre ou por licença**: arquivo `open` baixa para qualquer visitante; arquivo `entitled` exige licença (`game_entitlements`), concedida na mesma transação que marca o pedido como **Pago** e revogável.
+
 ### Streams ao vivo
 
 - Agrega **canais Twitch e YouTube** dos estúdios com status ao vivo/offline, título, audiência e miniatura.
@@ -156,9 +162,17 @@ EMAIL_SMTP_HOST=localhost
 EMAIL_SMTP_PORT=1025
 EMAIL_SMTP_USER=
 EMAIL_SMTP_PASSWORD=
+
+# Storage dos arquivos de jogo (sem as R2_*, usa o disco local)
+STORAGE_LOCAL_DIR=.storage
+STORAGE_LOCAL_SECRET="troque-este-segredo-de-desenvolvimento"
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET=
 ```
 
-> 💡 **O que é cada coisa?** `PEPPER` é uma string secreta usada para aumentar a segurança das senhas. `DATABASE_URL` é o endereço de conexão com o banco de dados. `EMAIL_SMTP_*` são as credenciais do servidor de email — no desenvolvimento local usamos o Mailcatcher, que não precisa de usuário nem senha.
+> 💡 **O que é cada coisa?** `PEPPER` é uma string secreta usada para aumentar a segurança das senhas. `DATABASE_URL` é o endereço de conexão com o banco de dados. `EMAIL_SMTP_*` são as credenciais do servidor de email — no desenvolvimento local usamos o Mailcatcher, que não precisa de usuário nem senha. `STORAGE_LOCAL_*` só valem no driver local: o arquivo de jogo cai em `apps/web/.storage/` (fora do git) e a "URL assinada" é conferida pelo próprio Next. Preencher **as quatro** `R2_*` troca o driver para o bucket do Cloudflare R2 — não existe flag separada.
 
 ### 3. Instale as dependências
 
@@ -499,9 +513,17 @@ EMAIL_SMTP_HOST=localhost
 EMAIL_SMTP_PORT=1025
 EMAIL_SMTP_USER=
 EMAIL_SMTP_PASSWORD=
+STORAGE_LOCAL_DIR=.storage
+STORAGE_LOCAL_SECRET="uma-string-secreta"
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET=
 ```
 
 > 💡 No desenvolvimento local, `EMAIL_SMTP_USER` e `EMAIL_SMTP_PASSWORD` podem ficar vazios porque o Mailcatcher não exige autenticação.
+>
+> 📦 **Arquivos de jogo:** com `R2_*` vazio o binário fica em `apps/web/.storage/` (fora do git) e as URLs são assinadas com `STORAGE_LOCAL_SECRET`. Em produção, preencha as **quatro** variáveis `R2_*` — o driver passa a ser o Cloudflare R2 e o navegador envia e baixa direto do bucket, sem o servidor tocar no arquivo.
 >
 > 🖥️ **Webconferência:** o Galene é provisionado pelo próprio `infra/compose.yaml`
 > (porta `8000`) e não exige variáveis extras em dev — `lib/galene.js` usa
@@ -524,6 +546,7 @@ Este arquivo é gerado pelo GitHub Actions no momento do deploy usando os valore
 - **Certbot** (certificados SSL via Let's Encrypt)
 - **Galene** (SFU de webconferência, sem IA no servidor)
 - **Cloudinary** (upload de imagens)
+- **Cloudflare R2** (arquivos de jogo, via URL assinada; disco local em dev e nos testes)
 - **GitHub Actions** (CI/CD com runner auto-hospedado)
 
 ---

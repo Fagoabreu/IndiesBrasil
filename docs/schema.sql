@@ -1,5 +1,5 @@
 -- IndiesDB -- DDL do banco de dados (schema atual)
--- Data: 2026-09-06
+-- Data: 2026-12-02
 --
 -- Gerado a partir do banco de desenvolvimento (infra/compose.yaml) no estado
 -- apos TODAS as migrations de infra/migrations. Espelha fielmente o schema
@@ -636,6 +636,68 @@ CREATE INDEX idx_events_starts_at ON events (starts_at);
 CREATE INDEX idx_events_status_visibility ON events (status, visibility);
 CREATE INDEX idx_events_type ON events (event_type);
 CREATE INDEX events_organization_id_index ON events (organization_id);
+
+-- =====================================================================================
+-- GAME JAMS
+-- =====================================================================================
+-- A jam e o sistema de um evento do tipo `game_jam`: prazos, tema, regras,
+-- inscricoes e votos. Nao existe coluna de status — a fase e derivada dos tres
+-- prazos + `cancelled_at` em lib/gameJam.js.
+
+CREATE TABLE game_jams (
+    id                    UUID DEFAULT gen_random_uuid() NOT NULL,
+    slug                  VARCHAR(140) NOT NULL,
+    event_id              UUID NOT NULL,
+    organization_id       UUID,
+    created_by            UUID,
+    theme                 VARCHAR(160) NOT NULL,
+    description           TEXT,
+    rules                 TEXT,
+    submissions_open_at   TIMESTAMPTZ NOT NULL,
+    submissions_close_at  TIMESTAMPTZ NOT NULL,
+    voting_close_at       TIMESTAMPTZ NOT NULL,
+    cancelled_at          TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at            TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jams_pkey             PRIMARY KEY (id),
+    CONSTRAINT game_jams_slug_key         UNIQUE (slug),
+    CONSTRAINT game_jams_created_by_fkey  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT game_jams_event_id_fkey    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    CONSTRAINT game_jams_org_fkey         FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE SET NULL,
+    CONSTRAINT game_jams_windows_check    CHECK (submissions_close_at > submissions_open_at AND voting_close_at > submissions_close_at)
+);
+CREATE UNIQUE INDEX game_jams_event_idx ON game_jams (event_id);
+CREATE INDEX game_jams_org_idx ON game_jams (organization_id);
+
+CREATE TABLE game_jam_entries (
+    id            UUID DEFAULT gen_random_uuid() NOT NULL,
+    jam_id        UUID NOT NULL,
+    game_id       UUID NOT NULL,
+    submitted_by  UUID,
+    created_at    TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jam_entries_pkey             PRIMARY KEY (id),
+    CONSTRAINT game_jam_entries_unique           UNIQUE (jam_id, game_id),
+    CONSTRAINT game_jam_entries_id_jam_key       UNIQUE (id, jam_id),
+    CONSTRAINT game_jam_entries_game_id_fkey     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_entries_jam_id_fkey      FOREIGN KEY (jam_id) REFERENCES game_jams(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_entries_submitted_fkey   FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX game_jam_entries_jam_idx ON game_jam_entries (jam_id, created_at);
+
+CREATE TABLE game_jam_votes (
+    id          UUID DEFAULT gen_random_uuid() NOT NULL,
+    jam_id      UUID NOT NULL,
+    entry_id    UUID NOT NULL,
+    user_id     UUID NOT NULL,
+    created_at  TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at  TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_jam_votes_pkey              PRIMARY KEY (id),
+    CONSTRAINT game_jam_votes_one_per_member    UNIQUE (jam_id, user_id),
+    CONSTRAINT game_jam_votes_entry_fkey        FOREIGN KEY (entry_id, jam_id) REFERENCES game_jam_entries(id, jam_id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_votes_jam_id_fkey       FOREIGN KEY (jam_id) REFERENCES game_jams(id) ON DELETE CASCADE,
+    CONSTRAINT game_jam_votes_user_id_fkey      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX game_jam_votes_entry_idx ON game_jam_votes (entry_id);
 
 -- =====================================================================================
 -- ENQUETES
@@ -1516,15 +1578,18 @@ CREATE TABLE store_products (
     image_id         VARCHAR(256),
     status           VARCHAR(20) DEFAULT 'active' NOT NULL,
     delivery_notes   TEXT,
+    game_id          UUID,
     created_at       TIMESTAMPTZ DEFAULT now() NOT NULL,
     updated_at       TIMESTAMPTZ DEFAULT now() NOT NULL,
     CONSTRAINT store_products_pkey                  PRIMARY KEY (id),
     CONSTRAINT store_products_price_nonnegative     CHECK ((price >= (0)::numeric)),
     CONSTRAINT store_products_status_check          CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying])::text[]))),
     CONSTRAINT store_products_type_check            CHECK (((type)::text = ANY ((ARRAY['physical'::character varying, 'digital'::character varying])::text[]))),
+    CONSTRAINT store_products_game_id_fkey          FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE SET NULL,
     CONSTRAINT store_products_image_id_fkey         FOREIGN KEY (image_id) REFERENCES uploaded_images(id) ON DELETE SET NULL,
     CONSTRAINT store_products_organization_id_fkey  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 );
+CREATE INDEX store_products_game_idx ON store_products (game_id);
 CREATE INDEX store_products_org_idx ON store_products (organization_id);
 CREATE UNIQUE INDEX store_products_slug_unique ON store_products (slug);
 
@@ -1831,3 +1896,60 @@ CREATE INDEX conversation_reads_muted ON conversation_reads (reader_type, reader
 -- Uma notificacao por conversa no feed do estudio (novas mensagens reposicionam
 -- a entrada em vez de criar outra).
 CREATE UNIQUE INDEX org_notifications_conversation_unique ON org_notifications (org_id, type, resource_id) WHERE ((resource_type)::text = 'conversation'::text);
+
+-- =====================================================================================
+-- ARQUIVOS DE JOGO (BUILDS) E LICENCAS
+-- =====================================================================================
+-- O binario mora no bucket (Cloudflare R2, `apps/web/infra/storage`); aqui ficam
+-- so os metadados do objeto. A linha nasce `pending` — criada antes de o arquivo
+-- sair do navegador — e vira `ready` apenas depois do `headObject` que confirma o
+-- objeto e grava o tamanho real. O CHECK `game_builds_ready_coherent` amarra os
+-- dois campos: `ready` sem `ready_at` e estado invalido, e o banco recusa.
+--
+-- `game_entitlements` responde "esta pessoa pode baixar este jogo?" sem olhar
+-- preco nem status de pedido: uma linha por pessoa e jogo, revogar preenche
+-- `revoked_at` em vez de apagar.
+
+CREATE TABLE game_builds (
+    id               UUID DEFAULT gen_random_uuid() NOT NULL,
+    game_id          UUID NOT NULL,
+    platform         VARCHAR(20) NOT NULL,
+    file_name        VARCHAR(160) NOT NULL,
+    storage_key      VARCHAR(512) NOT NULL,
+    size_bytes       BIGINT NOT NULL,
+    access           VARCHAR(20) DEFAULT 'open' NOT NULL,
+    status           VARCHAR(20) DEFAULT 'pending' NOT NULL,
+    downloads_count  INTEGER DEFAULT 0 NOT NULL,
+    created_by       UUID,
+    ready_at         TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at       TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_builds_pkey             PRIMARY KEY (id),
+    CONSTRAINT game_builds_storage_key_key  UNIQUE (storage_key),
+    CONSTRAINT game_builds_access_check     CHECK (((access)::text = ANY ((ARRAY['open'::character varying, 'entitled'::character varying])::text[]))),
+    CONSTRAINT game_builds_platform_check   CHECK (((platform)::text = ANY ((ARRAY['windows'::character varying, 'macos'::character varying, 'linux'::character varying, 'android'::character varying, 'web'::character varying])::text[]))),
+    CONSTRAINT game_builds_ready_coherent   CHECK ((((status)::text = 'ready'::text) = (ready_at IS NOT NULL))),
+    CONSTRAINT game_builds_size_check       CHECK ((size_bytes > 0)),
+    CONSTRAINT game_builds_status_check     CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'ready'::character varying])::text[]))),
+    CONSTRAINT game_builds_created_by_fkey  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT game_builds_game_id_fkey     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+);
+CREATE INDEX game_builds_game_idx ON game_builds (game_id, created_at DESC);
+
+CREATE TABLE game_entitlements (
+    id              UUID DEFAULT gen_random_uuid() NOT NULL,
+    game_id         UUID NOT NULL,
+    user_id         UUID NOT NULL,
+    source          VARCHAR(20) DEFAULT 'manual' NOT NULL,
+    store_order_id  UUID,
+    revoked_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ DEFAULT now() NOT NULL,
+    CONSTRAINT game_entitlements_pkey            PRIMARY KEY (id),
+    CONSTRAINT game_entitlements_one_per_member  UNIQUE (game_id, user_id),
+    CONSTRAINT game_entitlements_source_check    CHECK (((source)::text = ANY ((ARRAY['order'::character varying, 'manual'::character varying])::text[]))),
+    CONSTRAINT game_entitlements_game_id_fkey    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
+    CONSTRAINT game_entitlements_user_id_fkey    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT game_entitlements_store_order_id_fkey FOREIGN KEY (store_order_id) REFERENCES store_orders(id) ON DELETE SET NULL
+);
+CREATE INDEX game_entitlements_user_idx ON game_entitlements (user_id);
+

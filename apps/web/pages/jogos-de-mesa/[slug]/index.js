@@ -11,6 +11,7 @@ import ContentEngagement from "@/components/ContentEngagement/ContentEngagement"
 import PressKitButton from "@/components/PressKit/PressKitButton";
 import { ogImageSizeFromPreset, SITE_NAME } from "@/lib/seo";
 import { formatAiLevelName } from "@/lib/ai-usage";
+import { formatDateBR } from "@/lib/dateFormat";
 import { boardGame, breadcrumbList, graph } from "@/lib/structured-data";
 
 import styles from "./boardgame.module.css";
@@ -362,7 +363,7 @@ export default function BoardgamePage({ initialBgData, siteUrl }) {
                 {bgData.release_date && (
                   <div className={styles.metaRow}>
                     <dt>Lançamento</dt>
-                    <dd>{new Date(bgData.release_date).toLocaleDateString("pt-BR")}</dd>
+                    <dd>{formatDateBR(bgData.release_date)}</dd>
                   </div>
                 )}
                 <div className={styles.metaRow}>

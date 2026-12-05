@@ -664,4 +664,48 @@
   padding: 2px 8px;
   white-space: nowrap;
   flex-shrink: 0;
+
+  /* ── Sistema de jam ─────────────────────────────────────────────────────────
+   Bloco do evento que leva à jam (ou convida a abrir uma). Fica aqui, e não
+   num componente: só esta página desenha o atalho, e o conteúdo depende do
+   evento carregado por ela. */
+  .jamCard {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 18px;
+    padding: 16px 18px;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    border-left: 3px solid #10b981;
+    border-radius: 10px;
+    background: rgba(16, 185, 129, 0.06);
+  }
+
+  .jamLabel {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #10b981;
+  }
+
+  .jamText {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.5;
+    color: var(--fgColor-default);
+  }
+
+  .jamLink {
+    align-self: flex-start;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--brand-primary);
+    text-decoration: none;
+  }
+
+  .jamLink:hover {
+    text-decoration: underline;
+  }
 }

@@ -3,7 +3,9 @@ import session from "models/session.js";
 import user from "models/user.js";
 import authorization from "models/authorization.js";
 import moderation from "models/moderation.js";
+import gameBuildToken from "models/gameBuildToken.js";
 import rateLimit from "lib/rate-limit.js";
+import { buildTokenFromHeader } from "lib/buildToken.js";
 import { NextResponse } from "next/server";
 
 const {
@@ -144,6 +146,10 @@ const ANONYMOUS_FEATURES = Object.freeze([
   "read:studio",
   "read:game",
   "read:game:all",
+  // Game jams: lista e página são o convite para participar, então são públicas.
+  // Inscrever, votar e organizar continuam exigindo sessão.
+  "read:game_jam",
+  "read:game_jam:all",
   // Catálogo de gêneros: o filtro e o formulário de jogo montam as opções no
   // servidor, e o Google precisa vê-las no HTML. `read:game_genre` (singular)
   // fica fora do anônimo — é a leitura de um nó, usada pela tela de admin.
@@ -168,6 +174,10 @@ const ANONYMOUS_FEATURES = Object.freeze([
   "read:course:rating",
   "read:course:comment",
   "read:store",
+  // Arquivos de jogo: o visitante precisa ver que existe download na ficha e
+  // pedi-lo. Quem pode baixar **cada** arquivo (`open`/`entitled`) é decisão do
+  // model, não desta lista — a licença mora em `game_entitlements`.
+  "read:game_build",
 ]);
 
 /** Usuário anônimo no formato que `authorization.can` exige (só `features`). */
@@ -212,6 +222,52 @@ async function injectAuthenticatedUser(request, sessionToken, client = "web") {
     user: userObject,
   };
   return sessionObject;
+}
+
+/**
+ * Middleware de publicação de arquivo de jogo: sessão **ou** token de build.
+ *
+ * É a única rota do projeto com duas formas de autenticar, e a razão é o
+ * desenho do storage: o binário vai do cliente direto ao bucket por URL
+ * pré-assinada, então o passo que precisa de autorização é uma chamada HTTP
+ * comum — que um runner de CI consegue fazer. Sem isso, integração com Git
+ * exigiria o servidor baixar o artefato da release e reenviá-lo, furando o teto
+ * de banda e o motivo de o driver ser o R2.
+ *
+ * Quem manda um `Authorization: Bearer jb_…` está dizendo "sou a esteira", e o
+ * token vence o cookie se os dois vierem juntos: o segredo é mais específico do
+ * que a sessão que o navegador carrega de brinde. Header com outra cara (`Basic`
+ * ou um Bearer que não é token de build) é simplesmente ignorado — a requisição
+ * segue como sessão —, porque recusar por header a mais quebraria cliente
+ * legítimo sem proteger nada.
+ *
+ * O actor sai daqui pronto (`request.context.buildActor`) para a rota não
+ * decidir de novo qual das duas provas usar; o model checa o escopo
+ * (`canManageBuild`).
+ */
+function canPublishBuild() {
+  return async function canPublishBuildMiddleware(request, response, next) {
+    const token = buildTokenFromHeader(request.headers.authorization);
+
+    if (token) {
+      const tokenRow = await gameBuildToken.authenticate(token);
+
+      request.context.buildActor = { buildTokenGameId: tokenRow.game_id, buildTokenId: tokenRow.id };
+
+      return next();
+    }
+
+    if (authorization.can(request.context.user, "create:game_build")) {
+      request.context.buildActor = { userId: request.context.user.id };
+
+      return next();
+    }
+
+    throw new ForbiddenError({
+      message: "Você não possui permissão para executar esta ação",
+      action: 'Verifique se o seu usuário possui a feature "create:game_build" para executar esta ação, ou envie um token de build do jogo.',
+    });
+  };
 }
 
 function canRequest(feature) {
@@ -317,6 +373,7 @@ const controller = {
   clearSessionCookie,
   injectAnonymousOrUser,
   canRequest,
+  canPublishBuild,
   getAnonymousUser,
   anonymousCan,
   rateLimitBy,

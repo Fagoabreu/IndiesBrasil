@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { PageLayout, Heading, Flash, Button, Select, TextInput, Textarea, FormControl, Spinner } from "@primer/react";
 import { ShieldIcon } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./index.module.css";
 
 const TARGET_LABELS = {
@@ -14,12 +15,13 @@ const TARGET_LABELS = {
   book: "Livro/Quadrinho",
   asset: "Asset",
   conversation: "Conversa",
+  game_build: "Arquivo de jogo",
 };
 
 // Mesma lista de MODERATION_TARGET_TYPES (models/moderation.js). A denúncia de
 // uma conversa chega aqui por `?target_type=conversation`; sem o tipo nesta
 // lista o formulário cairia em "post" e bloquearia o alvo errado.
-const TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation"];
+const TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation", "game_build"];
 
 const REASONS = [
   "violacao_termos",
@@ -49,7 +51,7 @@ const REASON_LABELS = {
 
 function formatDate(value) {
   if (!value) return "Indeterminado";
-  return new Date(value).toLocaleString("pt-BR");
+  return formatDateTimeBR(value);
 }
 
 export default function ModerationAdminPage() {

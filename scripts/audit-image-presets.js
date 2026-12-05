@@ -176,7 +176,12 @@ const RATIO_SURFACES = [
   { preset: "mediaCover", css: "components/Card/BoardGameCard.module.css", selector: ".cardCover" },
   { preset: "bookCover", css: "components/Card/BookCard.module.css", selector: ".cardCover" },
   { preset: "newsCover", css: "components/NewsCard/NewsCard.module.css", selector: ".cardCover" },
-  { preset: "studioBanner", css: "components/Card/StudioCard.module.css", selector: ".cardBanner" },
+  // O banner do estúdio (`studioBanner`) saiu desta lista junto com o banner do
+  // `StudioCard`: o topo do cartão virou a placa do logo, e o banner sobrou no
+  // herói da página do estúdio, onde a largura é a do preset (968px, o
+  // `max-width` de `.pageWrapper` menos o padding) e a altura é fixa. Ali o
+  // recorte não é exibido num card de largura variável, então não há par
+  // CSS↔preset para conferir.
   { preset: "profileBanner", css: "components/MemberCard/MemberCard.module.css", selector: ".topDivider" },
   { preset: "mediaCover", css: "pages/assets/[slug]/asset.module.css", selector: ".heroCoverBox" },
   // Press kit do produto: a key art (banner) abre o documento com o mesmo

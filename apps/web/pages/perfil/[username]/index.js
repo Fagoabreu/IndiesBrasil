@@ -45,6 +45,7 @@ import SendMessageButton from "@/components/Messages/SendMessageButton";
 import { resolveUserNotificationHref } from "@/lib/notifications";
 import { isUnread, markAllNotificationsRead, markNotificationRead, notificationKey } from "@/lib/notificationActions";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 
 /* =====================
  * Metadados (OG) e SSR
@@ -987,13 +988,7 @@ function NotificationList({ userNotifs, postNotifs, ownUsername, onMarkRead }) {
           >
             <span className={style.notifHeader}>
               <span className={style.notifTitle}>{notificationTitle(n)}</span>
-              <span className={style.notifDate}>
-                {new Intl.DateTimeFormat("pt-BR", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  year: "numeric",
-                }).format(new Date(n.created_at))}
-              </span>
+              <span className={style.notifDate}>{formatDateBR(n.created_at)}</span>
             </span>
             {notificationMessage(n) && <span className={style.notifMessage}>{notificationMessage(n)}</span>}
             {unread && <span className={style.notifUnreadDot} aria-label="Não lida" />}

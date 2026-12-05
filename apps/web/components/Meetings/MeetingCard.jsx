@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { LinkIcon, PeopleIcon, VideoIcon } from "@primer/octicons-react";
 import { formatMeetingRange, getMeetingPhase, getMeetingPhaseLabel } from "@/lib/meetingFormat";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./MeetingCard.module.css";
 
 const PHASE_CLASS = {
@@ -195,17 +196,14 @@ export default function MeetingCard({ meeting, viewer, authUser, slug, highlight
         <div className={styles.managerBox}>
           <p className={styles.managerTitle}>Código de convidado (acesso externo)</p>
 
-          {codeActive && !codeReveal && (
-            <p className={styles.codeActiveNote}>Código ativo até {new Date(meeting.guest_code_expires_at).toLocaleString("pt-BR")}.</p>
-          )}
+          {codeActive && !codeReveal && <p className={styles.codeActiveNote}>Código ativo até {formatDateTimeBR(meeting.guest_code_expires_at)}.</p>}
 
           {codeReveal && (
             <div className={styles.codeBox}>
               <p className={styles.codeLabel}>Código gerado (mostrado uma única vez):</p>
               <p className={styles.codeValue}>{codeReveal.guest_code}</p>
               <p className={styles.codeExpiry}>
-                Válido até{" "}
-                {codeReveal.guest_code_expires_at ? new Date(codeReveal.guest_code_expires_at).toLocaleString("pt-BR") : "o término da reunião"}.
+                Válido até {codeReveal.guest_code_expires_at ? formatDateTimeBR(codeReveal.guest_code_expires_at) : "o término da reunião"}.
               </p>
               <button type="button" className={styles.copyBtn} onClick={() => copyText(`${guestLink}\nCódigo: ${codeReveal.guest_code}`)}>
                 Copiar link + código

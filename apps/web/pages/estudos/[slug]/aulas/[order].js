@@ -8,6 +8,7 @@ import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, CommentDiscussionIcon, Pe
 import SeoHead from "@/components/SeoHead";
 import { useUser } from "@/context/UserContext";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 import { markdownToHtml } from "@/utils/markdown";
 import CommentEditor from "@/components/CommentEditor/CommentEditor";
 import styles from "./aula.module.css";
@@ -336,7 +337,7 @@ export default function AulaPage() {
                 <span className={styles.commentAuthor}>{c.author_username}</span>
                 <span className={styles.commentMeta}>
                   <span className={styles.commentDate}>
-                    {new Date(c.created_at).toLocaleDateString("pt-BR", {
+                    {formatDateBR(c.created_at, {
                       day: "2-digit",
                       month: "short",
                       year: "numeric",

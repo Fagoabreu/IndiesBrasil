@@ -10,6 +10,7 @@ import PlatformBadge from "@/components/Streams/PlatformBadge";
 import StudioPublishNotice from "@/components/Studio/StudioPublishNotice/StudioPublishNotice";
 import { useUser } from "@/context/UserContext";
 import { pageTitle, SITE_URL } from "@/lib/seo";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import { formatViewerCount, getPlatformLabel, getWatchUrl, resolvePlatformId } from "@/lib/streams";
 import styles from "./index.module.css";
 
@@ -228,13 +229,7 @@ export default function StreamsPage({ initialStudios }) {
               {refreshing ? "Atualizando…" : "Atualizar"}
             </button>
             {lastRefreshed && (
-              <span className={styles.lastRefreshed}>
-                Atualizado às{" "}
-                {lastRefreshed.toLocaleTimeString("pt-BR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
+              <span className={styles.lastRefreshed}>Atualizado às {formatDateTimeBR(lastRefreshed, { hour: "2-digit", minute: "2-digit" })}</span>
             )}
           </div>
         </div>

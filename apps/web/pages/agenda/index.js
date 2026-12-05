@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import PropTypes from "prop-types";
 import Link from "next/link";
 import { Spinner } from "@primer/react";
 import { CalendarIcon, PlusIcon } from "@primer/octicons-react";
@@ -10,6 +11,7 @@ import StudioMeetingList from "@/components/Agenda/StudioMeetingList";
 import { useUser } from "@/context/UserContext";
 import { pageTitle, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { EVENT_MONTHS, brasiliaMonthRange, sortEventsByStart } from "@/lib/eventFormat";
+import { siteCivilDate } from "@/lib/dateFormat";
 import styles from "./index.module.css";
 
 const PAGE_TITLE = pageTitle("Agenda");
@@ -25,12 +27,17 @@ const FILTERS = [
   { value: "general", label: "Gerais" },
 ];
 
-export default function AgendaPage() {
+export default function AgendaPage({ initialYear, initialMonth }) {
   const { user } = useUser();
 
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth()); // 0-indexed
+  // O mês inicial vem do servidor (`getServerSideProps` abaixo), não de um
+  // `new Date()` aqui. Durante o render, o contentor (UTC) e o navegador (BRT)
+  // discordam do mês nas três últimas horas do último dia do mês — e isto não é
+  // texto que o React remende: é o **estado inicial** da tela, de onde saem o
+  // cabeçalho (`EVENT_MONTHS[month]`) e a faixa de datas da busca. O `#418`
+  // vinha junto com o mês errado.
+  const [year, setYear] = useState(initialYear);
+  const [month, setMonth] = useState(initialMonth); // 0-indexado, como EVENT_MONTHS
   const [filter, setFilter] = useState("");
   const [events, setEvents] = useState(null);
   // Reuniões dos estúdios do usuário. Lista separada dos eventos: são privadas e
@@ -193,4 +200,32 @@ export default function AgendaPage() {
       )}
     </>
   );
+}
+
+AgendaPage.propTypes = {
+  /** Ano do calendário de Brasília no momento do pedido (`getServerSideProps`). */
+  initialYear: PropTypes.number.isRequired,
+  /** Mês corrente, 0-indexado como `EVENT_MONTHS` e como `Date#getMonth`. */
+  initialMonth: PropTypes.number.isRequired,
+};
+
+/**
+ * O mês que a agenda abre é decidido **no servidor**, no fuso do site.
+ *
+ * Calculá-lo no componente (`new Date()` no corpo do render) dava dois meses
+ * para o mesmo pedido: o contentor roda em UTC e o navegador em BRT, então entre
+ * as 21h e a meia-noite do último dia do mês o HTML saía com o mês seguinte e a
+ * hidratação com o corrente — `#418`, com o cabeçalho trocando na frente de quem
+ * olhava. O `-1` converte o mês civil (1-indexado, como devolve `siteCivilDate`)
+ * para índice de array, uma vez só, aqui — e não no componente.
+ */
+export async function getServerSideProps() {
+  const today = siteCivilDate();
+
+  return {
+    props: {
+      initialYear: today.year,
+      initialMonth: today.month - 1,
+    },
+  };
 }

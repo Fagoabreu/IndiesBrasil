@@ -4,20 +4,16 @@ import { BellSlashIcon, BellIcon, ChevronLeftIcon, KebabHorizontalIcon } from "@
 import PropTypes from "prop-types";
 import Link from "next/link";
 import ReportModal from "@/components/ReportModal/ReportModal";
+import { formatDateTimeBR } from "@/lib/dateFormat";
 import styles from "./MessagesPanel.module.css";
 
 const POLL_INTERVAL_MS = 15000;
 const PAGE_SIZE = 30;
 
-/** Data e hora curtas — a conversa é lida em sequência, o ano não ajuda. */
+/** Data e hora curtas — a conversa é lida em sequência, o ano não ajuda.
+ *  Formatação (e fuso) em `lib/dateFormat.js`, como no resto do site. */
 function formatMoment(value) {
-  if (!value) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatDateTimeBR(value, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 function firstName(person) {

@@ -1,10 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import PropTypes from "prop-types";
-import { Avatar } from "@primer/react";
 import { PeopleIcon } from "@primer/octicons-react";
 
-import { serviceChipLabel } from "@/lib/serviceGroups";
+import { compareServiceGroups } from "@/lib/serviceGroups";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import cardStyles from "./cardBase.module.css";
 import styles from "./StudioCard.module.css";
 
@@ -16,53 +16,98 @@ import styles from "./StudioCard.module.css";
  * o mesmo bloco de JSX em duas telas vira componente — a cópia divergiria no
  * primeiro ajuste de estilo, porque cada página é lida isoladamente.
  *
- * `services` é opcional: `/estudios` já recebe a lista agregada do model e
- * mostra até três chips; um chamador que não mande nada simplesmente não vê
- * chips.
+ * ## O logo é o herói, não o banner
+ *
+ * A versão anterior abria o cartão com o banner (`studioBanner`, 968×150) e
+ * pendurava um avatar de 48px sobre ele. No tamanho de um cartão de listagem o
+ * banner virava uma faixa de cor sem informação — o recorte de 6,45:1 encolhido
+ * em 300px de largura é uma tira de 46px —, e a única coisa que identifica um
+ * estúdio (a marca) aparecia do tamanho de um ícone. Aqui a marca ocupa uma
+ * placa no topo, com o logo inteiro (`object-fit: contain`, sem corte), e o
+ * banner fica onde ele funciona: no herói da página do estúdio.
+ *
+ * Como o `studioLogo` é quadrado (preset `studioLogo`, 512px), `contain` mostra
+ * tanto o logotipo fechado quanto a assinatura larga sem esticar nem cortar.
+ *
+ * ## A linha de cima diz o que o estúdio faz
+ *
+ * É o serviço principal, não um chip: um cartão de diretório precisa responder
+ * "quem é esse e para que serve" antes do nome completo. Os demais serviços
+ * viram `+N` — a lista inteira é assunto da página do estúdio, e três chips
+ * coloridos competiam com o nome.
+ *
+ * A ordem dos serviços vem de `lib/serviceGroups`, não do banco: `SERVICES_AGG`
+ * ordena por `group_key` alfabético, então o primeiro item seria um serviço de
+ * "arte-audio" mesmo num estúdio que só faz desenvolvimento.
  */
 export default function StudioCard({ studio }) {
   const services = Array.isArray(studio.services) ? studio.services : [];
-  const visibleServices = services.slice(0, 3);
-  const extraServices = services.length - visibleServices.length;
+  const orderedServices = [...services].sort(
+    (a, b) => compareServiceGroups(a.group_key, b.group_key) || String(a.name ?? "").localeCompare(String(b.name ?? ""), "pt-BR"),
+  );
+  const [mainService] = orderedServices;
+  const extraServices = orderedServices.length - 1;
+
+  // `pitch` é o resumo curado pelo estúdio; `description` é o texto longo, usado
+  // só quando não há pitch (o clamp de 3 linhas cuida do tamanho).
+  const summary = studio.pitch || studio.description || "";
+
+  // `COUNT(...)` chega do `pg` como string ("1"): comparar com o número 1 dava
+  // "1 membros" no cartão. `Number()` normaliza antes do plural.
+  const memberCount = Number(studio.member_count ?? 0);
+  const followerCount = Number(studio.follower_count ?? 0);
 
   return (
     <li className={`${cardStyles.card} ${cardStyles.interactive}`}>
       <Link href={`/estudios/${studio.slug}`} className={styles.cardLink}>
-        <div className={styles.cardBanner}>
-          {studio.banner_url ? (
-            <Image src={studio.banner_url} alt="" fill className={styles.bannerImg} sizes="(max-width: 600px) 100vw, 300px" />
+        {/*
+         * `alt=""` de propósito: o nome do estúdio está no mesmo link, logo
+         * abaixo. Descrever a imagem repetiria o nome em voz alta duas vezes.
+         */}
+        <div className={styles.logoPlate}>
+          {studio.logo_url ? (
+            <Image src={studio.logo_url} alt="" fill className={styles.logoImg} sizes="(max-width: 640px) 100vw, 320px" />
           ) : (
-            <div className={styles.bannerPlaceholder} />
+            <span className={styles.logoInitials} aria-hidden="true">
+              {studioInitials(studio.name)}
+            </span>
           )}
         </div>
 
         <div className={styles.cardBody}>
-          <div className={styles.cardLogoRow}>
-            <Avatar src={studio.logo_url || "/images/studio.jpg"} size={48} alt={studio.name} className={styles.studioLogo} />
-          </div>
-
-          <h2 className={styles.studioName}>{studio.name}</h2>
-          {studio.pitch && <p className={styles.studioPitch}>{studio.pitch}</p>}
-
-          {visibleServices.length > 0 && (
-            <div className={styles.serviceChips}>
-              {visibleServices.map((service) => (
-                <span key={service.slug} className={cardStyles.chip}>
-                  {serviceChipLabel(service)}
-                </span>
-              ))}
-              {extraServices > 0 && <span className={`${cardStyles.chip} ${cardStyles.chipNeutral}`}>+{extraServices}</span>}
-            </div>
+          {mainService && (
+            <p className={styles.cardEyebrow}>
+              {mainService.name}
+              {extraServices > 0 && <span className={styles.eyebrowExtra}> +{extraServices}</span>}
+            </p>
           )}
+
+          <h2 className={styles.studioName}>
+            {studio.name}
+            {studio.cnpj_verified && (
+              <>
+                {" "}
+                <VerificationBadge kind="cnpj" />
+              </>
+            )}
+            {studio.domain_verified && (
+              <>
+                {" "}
+                <VerificationBadge kind="site_domain" />
+              </>
+            )}
+          </h2>
+
+          {summary && <p className={styles.studioPitch}>{summary}</p>}
 
           <div className={styles.cardMeta}>
             <span className={styles.metaItem}>
               <PeopleIcon size={13} />
-              {studio.member_count ?? 0} {studio.member_count === 1 ? "membro" : "membros"}
+              {memberCount} {memberCount === 1 ? "membro" : "membros"}
             </span>
-            {(studio.follower_count ?? 0) > 0 && (
+            {followerCount > 0 && (
               <span className={styles.metaItem}>
-                {studio.follower_count} {studio.follower_count === 1 ? "seguidor" : "seguidores"}
+                {followerCount} {followerCount === 1 ? "seguidor" : "seguidores"}
               </span>
             )}
           </div>
@@ -72,19 +117,39 @@ export default function StudioCard({ studio }) {
   );
 }
 
+/**
+ * Iniciais do estúdio, para quando não há logo enviado.
+ *
+ * Duas palavras no máximo ("Lumo Entertainment" → "LE") e uma letra quando o
+ * nome é uma palavra só ("Paxsoft" → "P") — três iniciais em 48px viram ruído.
+ */
+function studioInitials(name) {
+  const letters = String(name ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]);
+
+  return letters.join("").toUpperCase() || "?";
+}
+
 StudioCard.propTypes = {
   studio: PropTypes.shape({
     slug: PropTypes.string.isRequired,
     name: PropTypes.string.isRequired,
     pitch: PropTypes.string,
+    description: PropTypes.string,
     logo_url: PropTypes.string,
-    banner_url: PropTypes.string,
     member_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     follower_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    cnpj_verified: PropTypes.bool,
+    domain_verified: PropTypes.bool,
     services: PropTypes.arrayOf(
       PropTypes.shape({
         slug: PropTypes.string,
         name: PropTypes.string,
+        group_key: PropTypes.string,
       }),
     ),
   }).isRequired,

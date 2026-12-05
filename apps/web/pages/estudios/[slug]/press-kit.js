@@ -7,8 +7,10 @@ import styles from "./press-kit.module.css";
 import IconSvg from "@/components/IconSvg/IconSvg";
 import PrintBar from "@/components/PressKit/PrintBar";
 import PressKitButton from "@/components/PressKit/PressKitButton";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { SITE_URL } from "@/lib/seo";
 import { STAGE_LABELS, GAME_PLATFORM_LABELS, BOOK_TYPE_LABELS, videoEmbed } from "@/lib/productPressKit";
+import { formatDateBR } from "@/lib/dateFormat";
 
 /* =========================================================
  * Constants
@@ -23,14 +25,11 @@ import { STAGE_LABELS, GAME_PLATFORM_LABELS, BOOK_TYPE_LABELS, videoEmbed } from
  * Helpers
  * ========================================================= */
 
-function formatDateBR(dateStr) {
-  if (!dateStr) return "";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(dateStr));
-}
+/* Datas do documento ("29 de novembro de 2026"). A formatação mora em
+   `lib/dateFormat.js`: o `Intl` sem `timeZone` daqui formatava no fuso do
+   processo (UTC no SSR), e a data de lançamento do dia 1º saía como dia 31 no
+   PDF gerado pelo servidor. */
+const LONG_DATE = { day: "2-digit", month: "long", year: "numeric" };
 
 function formatCNPJ(raw) {
   if (!raw) return "";
@@ -82,7 +81,7 @@ function GameCard({ game }) {
           {genres.length > 0 && <span className={styles.gameGenre}>{genres.join(" · ")}</span>}
         </div>
         {game.short_description && <p className={styles.gameDesc}>{game.short_description}</p>}
-        {game.release_date && <span className={styles.gameRelease}>Lançamento: {formatDateBR(game.release_date)}</span>}
+        {game.release_date && <span className={styles.gameRelease}>Lançamento: {formatDateBR(game.release_date, LONG_DATE)}</span>}
       </div>
     </article>
   );
@@ -113,7 +112,7 @@ function BookCard({ book }) {
           {book.publisher && <span className={styles.gameGenre}>{book.publisher}</span>}
         </div>
         {book.short_description && <p className={styles.gameDesc}>{book.short_description}</p>}
-        {book.release_date && <span className={styles.gameRelease}>Publicação: {formatDateBR(book.release_date)}</span>}
+        {book.release_date && <span className={styles.gameRelease}>Publicação: {formatDateBR(book.release_date, LONG_DATE)}</span>}
       </div>
     </article>
   );
@@ -236,7 +235,7 @@ function GameDetail({ game }) {
       {/* Technical specs */}
       <dl className={styles.specList}>
         {platforms.length > 0 && <SpecRow label="Plataformas" value={platforms.map((p) => GAME_PLATFORM_LABELS[p] || p).join(", ")} />}
-        <SpecRow label="Lançamento" value={formatDateBR(game.release_date)} />
+        <SpecRow label="Lançamento" value={formatDateBR(game.release_date, LONG_DATE)} />
         <SpecRow label="Engine" value={game.engine} />
         <SpecRow
           label="Website"
@@ -352,7 +351,7 @@ function BoardgameDetail({ boardgame }) {
         <SpecRow label="Tempo de jogo" value={playTimeRange} />
         <SpecRow label="Idade mínima" value={boardgame.age_rating ? `${boardgame.age_rating}+` : null} />
         <SpecRow label="Peso (BGG)" value={boardgame.weight ? `${Number(boardgame.weight).toFixed(1)} / 5` : null} />
-        <SpecRow label="Lançamento" value={formatDateBR(boardgame.release_date)} />
+        <SpecRow label="Lançamento" value={formatDateBR(boardgame.release_date, LONG_DATE)} />
         {mechanics.length > 0 && <SpecRow label="Mecânicas" value={mechanics.join(", ")} />}
         <SpecRow
           label="Website"
@@ -422,7 +421,7 @@ function BookDetail({ book }) {
         <SpecRow label="Edição" value={book.edition} />
         <SpecRow label="Páginas" value={book.pages} />
         <SpecRow label="Idioma" value={book.language} />
-        <SpecRow label="Publicação" value={formatDateBR(book.release_date)} />
+        <SpecRow label="Publicação" value={formatDateBR(book.release_date, LONG_DATE)} />
         <SpecRow
           label="Website"
           value={
@@ -643,7 +642,21 @@ export default function PressKitPage() {
             />
           )}
           <div className={styles.pkHeaderText}>
-            <h1 className={styles.pkName}>{studio.name}</h1>
+            <h1 className={styles.pkName}>
+              {studio.name}
+              {studio.cnpj_verified && (
+                <>
+                  {" "}
+                  <VerificationBadge kind="cnpj" size={16} />
+                </>
+              )}
+              {studio.domain_verified && (
+                <>
+                  {" "}
+                  <VerificationBadge kind="site_domain" size={16} />
+                </>
+              )}
+            </h1>
             {studio.pitch && <p className={styles.pkPitch}>{studio.pitch}</p>}
           </div>
         </header>
@@ -852,7 +865,7 @@ export default function PressKitPage() {
               {studio.founded_at && (
                 <div className={styles.factRow}>
                   <dt>Fundação</dt>
-                  <dd>{formatDateBR(studio.founded_at)}</dd>
+                  <dd>{formatDateBR(studio.founded_at, LONG_DATE)}</dd>
                 </div>
               )}
 
@@ -918,9 +931,12 @@ export default function PressKitPage() {
           </aside>
         </div>
 
-        {/* RODAPÉ */}
+        {/* RODAPÉ — "Gerado em" é o *agora* do render, o único texto da página que
+            não vem do banco: servidor e cliente podem cair em dias diferentes,
+            então a data sai no fuso fixo do site e a diferença é assumida com
+            `suppressHydrationWarning` em vez de abortar a hidratação (#418). */}
         <footer className={styles.pkFooter}>
-          <span>Gerado em {new Intl.DateTimeFormat("pt-BR").format(new Date())}</span>
+          <span suppressHydrationWarning>Gerado em {formatDateBR(new Date())}</span>
           <span>{studioUrl}</span>
         </footer>
       </div>

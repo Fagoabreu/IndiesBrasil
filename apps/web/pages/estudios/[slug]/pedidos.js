@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Banner, Heading, Spinner } from "@primer/react";
 import SeoHead from "@/components/SeoHead";
 import { formatBRL } from "@/lib/currency";
+import { formatDateBR } from "@/lib/dateFormat";
 import { ORDER_STATUS_LABELS } from "@/lib/store-constants";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
 import styles from "./pedidos.module.css";
@@ -133,7 +134,7 @@ export default function StudioOrdersPage({ studio, notFound }) {
                     {order.delivery_deadline_days != null ? (
                       <span className={styles.orderMeta}>Prazo estimado: {order.delivery_deadline_days} dias</span>
                     ) : null}
-                    <span className={styles.orderMeta}>Pedido em {new Date(order.created_at).toLocaleDateString("pt-BR")}</span>
+                    <span className={styles.orderMeta}>Pedido em {formatDateBR(order.created_at)}</span>
                   </div>
                   <div className={styles.orderSide}>
                     <span className={styles.statusBadge}>{ORDER_STATUS_LABELS[order.status] || order.status}</span>

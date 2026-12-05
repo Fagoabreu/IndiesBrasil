@@ -30,6 +30,8 @@ import AiUsageModal from "@/components/AiUsageModal";
 import InviteMemberField from "@/components/Studio/InviteMemberField";
 import AssetEditor from "@/components/Studio/AssetEditor/AssetEditor";
 import StudioServicesEditor from "@/components/Studio/StudioServicesEditor/StudioServicesEditor";
+import GameBuildsEditor from "@/components/Studio/GameBuildsEditor/GameBuildsEditor";
+import VerificationBadge from "@/components/Verification/VerificationBadge";
 import { normalizeMemberQuery } from "@/context/dataHooks/UseUserSuggest";
 import { MAX_GAME_GENRES, normalizeSelection } from "@/lib/gameGenres";
 import { MAX_GAME_TAGS, parseTagInput } from "@/lib/gameTags";
@@ -37,6 +39,7 @@ import GenreSuggest from "@/components/Studio/GenreSuggest/GenreSuggest";
 import { PageShell } from "@/components/ui/organisms";
 import styles from "./configuracoes.module.css";
 import { SITE_NAME } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 
 const PLATFORM_OPTIONS = [
   ["windows", "Windows"],
@@ -166,6 +169,9 @@ const STUDIO_TABS = [
 
 const STUDIO_TAB_IDS = STUDIO_TABS.map((tab) => tab.id);
 
+/** "29 de novembro de 2026" — datas do selo, no formato que a ficha usa. */
+const LONG_DATE = { day: "2-digit", month: "long", year: "numeric" };
+
 function addrToForm(addr) {
   if (!addr) return EMPTY_ADDRESS;
   return {
@@ -196,6 +202,21 @@ export default function ConfiguracoesPage() {
   const [history, setHistory] = useState("");
   const [cnpj, setCnpj] = useState("");
   const [foundedAt, setFoundedAt] = useState("");
+  const [website, setWebsite] = useState("");
+
+  // Selo "CNPJ conferido": pedido e estado da conferência. Separado dos campos
+  // do formulário porque não é um campo — é o resultado de uma decisão da
+  // administração sobre o CNPJ já cadastrado.
+  const [cnpjVerification, setCnpjVerification] = useState(null);
+  const [requestingSeal, setRequestingSeal] = useState(false);
+  const [sealMsg, setSealMsg] = useState({ type: null, text: "" });
+
+  // Selo "Domínio verificado": desafio `TXT` e estado da conferência no DNS.
+  // Fica à parte do selo de CNPJ porque o caminho é outro (automático) e o
+  // painel precisa mostrar duas linhas de registro para copiar.
+  const [domainVerification, setDomainVerification] = useState(null);
+  const [domainSealBusy, setDomainSealBusy] = useState(null);
+  const [domainSealMsg, setDomainSealMsg] = useState({ type: null, text: "" });
 
   // Endereço
   const [hasAddress, setHasAddress] = useState(false);
@@ -376,6 +397,7 @@ export default function ConfiguracoesPage() {
       setDescription(data.description || "");
       setHistory(data.history || "");
       setCnpj(data.cnpj || "");
+      setWebsite(data.website || "");
       setFoundedAt(data.founded_at ? data.founded_at.slice(0, 10) : "");
       setTwitchChannel(data.twitch_channel || "");
       setYoutubeChannelId(data.youtube_channel_id || "");
@@ -389,6 +411,108 @@ export default function ConfiguracoesPage() {
       setLoading(false);
     }
   }, [slug, router]);
+
+  /**
+   * Estado dos dois selos do estúdio.
+   *
+   * Carregado à parte de `fetchStudio`: a rota exige administrar o estúdio, e um
+   * 403 aqui não pode derrubar o formulário inteiro (é o que aconteceria se a
+   * falha subisse pelo `fetchStudio`, que redireciona em erro).
+   */
+  const fetchVerifications = useCallback(async () => {
+    if (!slug) return;
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setCnpjVerification(data.cnpj ?? null);
+        setDomainVerification(data.site_domain ?? null);
+      }
+    } catch {
+      // Sem estado carregado a seção mostra "ainda não solicitado" — que é o
+      // certo para quem nunca pediu e não bloqueia nada do formulário.
+    }
+  }, [slug]);
+
+  /**
+   * Pede a conferência do CNPJ.
+   *
+   * A tela não decide se o pedido é válido (CNPJ válido, endereço, contato): a
+   * API responde 400 dizendo o que falta, e a mensagem é exibida como veio —
+   * duplicar a regra aqui faria as duas divergirem.
+   */
+  async function requestCnpjSeal() {
+    setSealMsg({ type: null, text: "" });
+    setRequestingSeal(true);
+
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, { method: "POST", credentials: "include" });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.message || "Não foi possível solicitar a conferência.");
+
+      setCnpjVerification(data.cnpj ?? null);
+      setSealMsg({
+        type: "success",
+        text: "Pedido enviado. A administração confere o CNPJ e a resposta chega pelas notificações do estúdio.",
+      });
+    } catch (err) {
+      setSealMsg({ type: "error", text: err.message });
+    } finally {
+      setRequestingSeal(false);
+    }
+  }
+
+  /**
+   * Cria (ou reaproveita) o desafio `TXT` do domínio declarado.
+   *
+   * `check` distingue os dois botões: gerar o desafio não toca no DNS, conferir
+   * lê o registro. A tela não valida o site — quem normaliza e recusa domínio
+   * improvável é a API, e a mensagem dela é a que aparece.
+   */
+  async function submitDomainSeal({ check = false } = {}) {
+    setDomainSealMsg({ type: null, text: "" });
+    setDomainSealBusy(check ? "check" : "request");
+
+    try {
+      const res = await fetch(`/api/v1/studios/${slug}/verification`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ kind: "site_domain", check }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.message || "Não foi possível conferir o domínio.");
+
+      setDomainVerification(data.site_domain ?? null);
+      setDomainSealMsg({
+        type: "success",
+        text: check
+          ? "Registro encontrado. O selo Domínio verificado está valendo."
+          : "Desafio criado. Publique o registro abaixo no DNS do domínio e clique em conferir.",
+      });
+    } catch (err) {
+      setDomainSealMsg({ type: "error", text: err.message });
+    } finally {
+      setDomainSealBusy(null);
+    }
+  }
+
+  /**
+   * Copia uma linha do desafio.
+   *
+   * Sem `navigator.clipboard` (contexto não seguro, navegador antigo) o botão
+   * avisa em vez de falhar calado: o valor continua na tela para seleção manual.
+   */
+  async function copyChallenge(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDomainSealMsg({ type: "success", text: `${label} copiado.` });
+    } catch {
+      setDomainSealMsg({ type: "error", text: "Não foi possível copiar. Selecione o texto e copie manualmente." });
+    }
+  }
 
   async function fetchInvites() {
     if (!slug) return;
@@ -523,6 +647,7 @@ export default function ConfiguracoesPage() {
     // All sub-fetches
     const subFetches = () => {
       if (cancelled) return;
+      fetchVerifications();
       fetch(`/api/v1/studios/${slug}/invitations`, { credentials: "include" })
         .then(
           (r) =>
@@ -585,7 +710,7 @@ export default function ConfiguracoesPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug, router, fetchStudio]);
+  }, [slug, router, fetchStudio, fetchVerifications]);
 
   function handleAddressChange(field, value) {
     setAddress((prev) => ({ ...prev, [field]: value }));
@@ -1516,6 +1641,7 @@ export default function ConfiguracoesPage() {
         description: description.trim() || null,
         history: history.trim() || null,
         cnpj: cnpj.trim() || null,
+        website: website.trim() || null,
         founded_at: foundedAt || null,
         address: hasAddress && address.city && address.state ? address : null,
         twitch_channel: twitchChannel.trim() || null,
@@ -1675,6 +1801,191 @@ export default function ConfiguracoesPage() {
                     />
                   </div>
                 </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="cfg-website">
+                    Site do estúdio
+                  </label>
+                  <input
+                    id="cfg-website"
+                    type="text"
+                    inputMode="url"
+                    className={styles.input}
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    maxLength={512}
+                    placeholder="https://estudio.com.br"
+                    autoComplete="url"
+                    spellCheck={false}
+                  />
+                  <p className={styles.fieldHint}>
+                    Aparece no press kit e é o endereço usado no selo <strong>Domínio verificado</strong>.
+                  </p>
+                </div>
+              </section>
+
+              {/* Selo do estúdio */}
+              <section className={styles.section}>
+                <h2 className={styles.sectionTitle}>Selo do estúdio</h2>
+
+                {sealMsg.text && <StatusMessageComponent type={sealMsg.type} message={sealMsg.text} />}
+
+                <p className={styles.fieldHint}>
+                  O selo <strong>CNPJ conferido</strong> significa que a administração conferiu este número na base pública da Receita. Não é um
+                  atestado de qualidade nem prova que o estúdio é o titular do CNPJ: responde apenas &ldquo;este número existe e foi conferido&rdquo;.
+                </p>
+
+                {cnpjVerification?.is_active ? (
+                  <p className={styles.sealStatus}>
+                    <VerificationBadge kind="cnpj" size={16} showLabel />
+                    <span className={styles.sealMeta}>
+                      conferido em {formatDateBR(cnpjVerification.reviewed_at, LONG_DATE)}
+                      {cnpjVerification.expires_at && ` · vale até ${formatDateBR(cnpjVerification.expires_at, LONG_DATE)}`}
+                    </span>
+                  </p>
+                ) : cnpjVerification?.status === "pending" ? (
+                  <p className={styles.sealStatus}>
+                    Pedido enviado em {formatDateBR(cnpjVerification.requested_at, LONG_DATE)} · aguardando conferência da administração.
+                  </p>
+                ) : (
+                  <>
+                    {cnpjVerification?.status === "rejected" && (
+                      <p className={styles.sealStatus}>
+                        Conferência não aprovada
+                        {cnpjVerification.review_note ? `: ${cnpjVerification.review_note}` : "."}
+                      </p>
+                    )}
+
+                    {/* Aprovado mas inativo = o CNPJ atual não é o que foi
+                        conferido (o estúdio trocou o número, ou o prazo venceu).
+                        Dizer isso evita o "tinha o selo e sumiu" sem explicação. */}
+                    {cnpjVerification?.status === "approved" && !cnpjVerification.is_active && (
+                      <p className={styles.sealStatus}>
+                        O CNPJ atual não é o que foi conferido (o número mudou ou o prazo venceu). Solicite a conferência de novo.
+                      </p>
+                    )}
+
+                    <button type="button" className={styles.btnSave} onClick={requestCnpjSeal} disabled={requestingSeal}>
+                      {requestingSeal ? <Spinner size="small" /> : "Solicitar conferência do CNPJ"}
+                    </button>
+
+                    <p className={styles.fieldHint}>
+                      Para o pedido ser aceito o estúdio precisa de CNPJ válido, endereço completo e ao menos um contato cadastrado.
+                    </p>
+                  </>
+                )}
+
+                <div className={styles.sealDivider} />
+
+                <h3 className={styles.sealSubtitle}>Domínio verificado</h3>
+
+                {domainSealMsg.text && <StatusMessageComponent type={domainSealMsg.type} message={domainSealMsg.text} />}
+
+                <p className={styles.fieldHint}>
+                  O selo <strong>Domínio verificado</strong> prova que o estúdio controla o site que declarou: você publica um registro TXT no DNS do
+                  domínio e nós conferimos. Não é atestado de qualidade e não pede documento nenhum.
+                </p>
+
+                {domainVerification?.is_active ? (
+                  <p className={styles.sealStatus}>
+                    <VerificationBadge kind="site_domain" size={16} showLabel />
+                    <span className={styles.sealMeta}>
+                      conferido em {formatDateBR(domainVerification.reviewed_at, LONG_DATE)}
+                      {domainVerification.expires_at && ` · vale até ${formatDateBR(domainVerification.expires_at, LONG_DATE)}`}
+                    </span>
+                  </p>
+                ) : (
+                  <>
+                    {/* Aprovado mas inativo = o site mudou (ou o prazo venceu):
+                        mesma explicação do selo de CNPJ, para o selo não sumir
+                        sem motivo na tela. */}
+                    {domainVerification?.status === "approved" && !domainVerification.is_active && (
+                      <p className={styles.sealStatus}>
+                        O site atual não é o que foi verificado (o endereço mudou ou o prazo venceu). Gere um desafio novo.
+                      </p>
+                    )}
+
+                    {domainVerification?.status === "rejected" && (
+                      <p className={styles.sealStatus}>
+                        Conferência não aprovada
+                        {domainVerification.review_note ? `: ${domainVerification.review_note}` : "."}
+                      </p>
+                    )}
+
+                    {domainVerification?.challenge ? (
+                      <>
+                        <p className={styles.fieldHint}>Publique este registro no painel de DNS do domínio:</p>
+
+                        <dl className={styles.challenge}>
+                          <dt className={styles.challengeTerm}>Tipo</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>TXT</code>
+                          </dd>
+
+                          <dt className={styles.challengeTerm}>Nome</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>{domainVerification.challenge.name}</code>
+                            <button
+                              type="button"
+                              className={styles.challengeCopy}
+                              onClick={() => copyChallenge(domainVerification.challenge.name, "Nome")}
+                            >
+                              Copiar
+                            </button>
+                          </dd>
+
+                          <dt className={styles.challengeTerm}>Valor</dt>
+                          <dd className={styles.challengeValue}>
+                            <code>{domainVerification.challenge.value}</code>
+                            <button
+                              type="button"
+                              className={styles.challengeCopy}
+                              onClick={() => copyChallenge(domainVerification.challenge.value, "Valor")}
+                            >
+                              Copiar
+                            </button>
+                          </dd>
+                        </dl>
+
+                        <div className={styles.formActions}>
+                          <button type="button" className={styles.btnCancel} onClick={() => submitDomainSeal()} disabled={domainSealBusy !== null}>
+                            Gerar novo desafio
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.btnSave}
+                            onClick={() => submitDomainSeal({ check: true })}
+                            disabled={domainSealBusy !== null}
+                          >
+                            {domainSealBusy === "check" ? <Spinner size="small" /> : "Já publiquei, conferir agora"}
+                          </button>
+                        </div>
+
+                        <p className={styles.fieldHint}>
+                          A propagação do DNS pode levar alguns minutos. Se a conferência falhar, espere um pouco e tente de novo — o desafio continua
+                          o mesmo.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.btnSave}
+                          onClick={() => submitDomainSeal()}
+                          disabled={domainSealBusy !== null || !website.trim()}
+                        >
+                          {domainSealBusy === "request" ? <Spinner size="small" /> : "Gerar desafio do domínio"}
+                        </button>
+
+                        <p className={styles.fieldHint}>
+                          {website.trim()
+                            ? "O desafio é um registro TXT no DNS do domínio. Nada é publicado no site."
+                            : "Preencha o site do estúdio no topo desta aba para gerar o desafio."}
+                        </p>
+                      </>
+                    )}
+                  </>
+                )}
               </section>
 
               {/* Descrição */}
@@ -1934,6 +2245,7 @@ export default function ConfiguracoesPage() {
                                 { id: "info", label: "Informações" },
                                 { id: "media", label: "Mídia" },
                                 { id: "distribution", label: "Lojas" },
+                                { id: "builds", label: "Arquivos" },
                               ].map((t) => (
                                 <button
                                   key={t.id}
@@ -2349,6 +2661,16 @@ export default function ConfiguracoesPage() {
                                 </fieldset>
                               </>
                             )}
+
+                            {/*
+                              Arquivos do jogo. O componente vive dentro deste
+                              `<form>`, mas não abre um `<form>` próprio: um
+                              aninhado é descartado pelo navegador ao interpretar
+                              o HTML do SSR, e a hidratação divergiria. O envio
+                              tem fluxo próprio — pedir URL, `PUT` no bucket,
+                              confirmar.
+                            */}
+                            {activeGameTab === "builds" && <GameBuildsEditor gameSlug={g.slug} />}
 
                             {editGameMsg.text && <StatusMessageComponent type={editGameMsg.type} message={editGameMsg.text} />}
 

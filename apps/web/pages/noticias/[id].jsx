@@ -7,6 +7,7 @@ import { Spinner } from "@primer/react";
 import SeoHead from "@/components/SeoHead";
 import { useUser } from "@/context/UserContext";
 import { ogImageSizeFromPreset, SITE_NAME, SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 import { breadcrumbList, graph, newsArticle } from "@/lib/structured-data";
 import styles from "./NewsDetail.module.css";
 
@@ -316,7 +317,7 @@ export default function NewsDetailPage({ initialNews }) {
             <span>{news.author_username}</span>
           </div>
           <span>
-            {new Date(news.created_at).toLocaleDateString("pt-BR", {
+            {formatDateBR(news.created_at, {
               day: "numeric",
               month: "long",
               year: "numeric",
@@ -325,7 +326,7 @@ export default function NewsDetailPage({ initialNews }) {
           {news.updated_at !== news.created_at && (
             <span style={{ fontStyle: "italic" }}>
               (editado em{" "}
-              {new Date(news.updated_at).toLocaleDateString("pt-BR", {
+              {formatDateBR(news.updated_at, {
                 day: "numeric",
                 month: "short",
                 year: "numeric",
@@ -484,7 +485,7 @@ export default function NewsDetailPage({ initialNews }) {
                     )}
                     {c.author_username}
                     <span className={styles.commentDate}>
-                      {new Date(c.created_at).toLocaleDateString("pt-BR", {
+                      {formatDateBR(c.created_at, {
                         day: "numeric",
                         month: "short",
                       })}

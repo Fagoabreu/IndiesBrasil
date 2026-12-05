@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import SeoHead from "@/components/SeoHead";
 import { pageTitle, SITE_NAME, SITE_URL } from "@/lib/seo";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./analises.module.css";
 
 const CONTENT_TYPE_LABELS = {
@@ -175,7 +176,7 @@ export default function AnalisesPage({ initialAnalises }) {
                       <span className={styles.cardAuthorAvatarPlaceholder}>👤</span>
                     )}
                     <span>Por {a.author_username}</span>
-                    <span>{new Date(a.published_at).toLocaleDateString("pt-BR")}</span>
+                    <span>{formatDateBR(a.published_at)}</span>
                   </div>
                 </div>
               </Link>

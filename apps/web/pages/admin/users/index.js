@@ -2,17 +2,12 @@ import { useState } from "react";
 import { Button, Flash, FormControl, Heading, PageLayout, Radio, RadioGroup, Select, Spinner, TextInput } from "@primer/react";
 import { AlertIcon, OrganizationIcon, PersonIcon, TrashIcon, XCircleIcon } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
+import { formatDateTimeBR, SHORT_DATE_TIME } from "@/lib/dateFormat";
 import styles from "./index.module.css";
 
+/** Carimbo curto; "—" quando a conta não tem o campo (nunca activada). */
 function formatDate(value) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatDateTimeBR(value, SHORT_DATE_TIME) || "—";
 }
 
 /** Rótulos de papel do estúdio para a lista de membros. */

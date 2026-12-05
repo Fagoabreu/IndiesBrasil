@@ -11,6 +11,7 @@ import {
   resolveUserNotificationHref,
 } from "@/lib/notifications";
 import { isOrgNotification, isUnread, markAllNotificationsRead, markNotificationRead, notificationKey } from "@/lib/notificationActions";
+import { formatDateBR } from "@/lib/dateFormat";
 import styles from "./NotificationButton.module.css";
 
 // Tipos de notificação cujas mensagens não estão na tabela notification_messages
@@ -27,6 +28,14 @@ const CLIENT_NOTIF_DEFS = {
   store_order_updated: {
     title: "Pedido atualizado",
     message: "O status de um pedido foi atualizado na loja %orgSlug.",
+  },
+  // Selo de verificação. O texto não promete "empresa confiável": o que a
+  // plataforma conferiu foi o CNPJ contra a base pública ou o domínio no DNS.
+  // Por isso a mensagem fala do **selo**, e não de uma decisão da administração:
+  // o domínio é aprovado automaticamente, sem ninguém decidir nada.
+  studio_verification: {
+    title: "Selo do estúdio",
+    message: "O selo do estúdio %orgSlug foi atualizado. Veja o que foi conferido nas configurações.",
   },
   // Mensagem direta. Se o remetente for um estúdio (`org_slug` preenchido), a
   // mensagem diz isso — a autoria é do estúdio, embora o humano esteja gravado.
@@ -213,12 +222,7 @@ export default function NotificationButton() {
 
                     <span className={styles.notifRow}>
                       <span className={`${styles.notifTitle} ${unread ? styles.notifTitleUnread : ""}`}>{title}</span>
-                      <span className={styles.notifDate}>
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          day: "2-digit",
-                          month: "2-digit",
-                        }).format(new Date(n.created_at))}
-                      </span>
+                      <span className={styles.notifDate}>{formatDateBR(n.created_at, { day: "2-digit", month: "2-digit" })}</span>
                     </span>
                     {message && <span className={styles.notifMessage}>{message}</span>}
                   </ActionList.Item>
