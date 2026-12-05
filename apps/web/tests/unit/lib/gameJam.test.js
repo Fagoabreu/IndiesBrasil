@@ -1,6 +1,7 @@
 import {
   JAM_PHASE,
   JAM_PHASE_LABELS,
+  buildResultsPost,
   canEditWindows,
   canSubmitEntry,
   canVote,
@@ -258,5 +259,100 @@ describe("rankEntries", () => {
     ]);
 
     expect(ranked.map((item) => item.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("buildResultsPost", () => {
+  const JAM = {
+    event_title: "Jam da Página",
+    theme: "Uma cor só",
+    slug: "jam-da-pagina",
+  };
+
+  function entry(id, name, voteCount, submittedAt) {
+    return { id, game_name: name, vote_count: voteCount, submitted_at: submittedAt };
+  }
+
+  test("o pódio sai com medalha, posição e votos, e o rodapé conta a jam inteira", () => {
+    const content = buildResultsPost({
+      jam: JAM,
+      entries: [
+        entry("a", "Aurora", 5, "2026-03-02T12:00:00.000Z"),
+        entry("b", "Brasil Quest", 2, "2026-03-03T12:00:00.000Z"),
+        entry("c", "Café com Pixels", 1, "2026-03-04T12:00:00.000Z"),
+      ],
+    });
+
+    expect(content).toBe(
+      [
+        'Resultado da game jam "Jam da Página" — tema: Uma cor só.',
+        "",
+        "🥇 1º — Aurora (5 votos)",
+        "🥈 2º — Brasil Quest (2 votos)",
+        "🥉 3º — Café com Pixels (1 voto)",
+        "",
+        "3 jogos inscritos · 8 votos registrados.",
+        "Ranking completo em /game-jams/jam-da-pagina",
+      ].join("\n"),
+    );
+  });
+
+  test("empate divide a posição — e a medalha", () => {
+    const content = buildResultsPost({
+      jam: JAM,
+      entries: [
+        entry("a", "Aurora", 4, "2026-03-02T12:00:00.000Z"),
+        entry("b", "Brasil Quest", 3, "2026-03-03T12:00:00.000Z"),
+        entry("c", "Café com Pixels", 3, "2026-03-04T12:00:00.000Z"),
+      ],
+    });
+
+    expect(content).toContain("🥈 2º — Brasil Quest (3 votos)");
+    expect(content).toContain("🥈 2º — Café com Pixels (3 votos)");
+    expect(content).not.toContain("🥉");
+  });
+
+  test("só as três primeiras posições entram, mas o rodapé conta todas", () => {
+    const content = buildResultsPost({
+      jam: JAM,
+      entries: [
+        entry("a", "Aurora", 4, "2026-03-02T12:00:00.000Z"),
+        entry("b", "Brasil Quest", 3, "2026-03-03T12:00:00.000Z"),
+        entry("c", "Café com Pixels", 2, "2026-03-04T12:00:00.000Z"),
+        entry("d", "Dunas", 0, "2026-03-05T12:00:00.000Z"),
+        entry("e", "Eco", 0, "2026-03-06T12:00:00.000Z"),
+      ],
+    });
+
+    expect(content).not.toContain("Dunas");
+    expect(content).not.toContain("Eco");
+    expect(content).toContain("5 jogos inscritos · 9 votos registrados.");
+  });
+
+  test("jam de um jogo só fala no singular", () => {
+    const content = buildResultsPost({
+      jam: JAM,
+      entries: [entry("a", "Aurora", 1, "2026-03-02T12:00:00.000Z")],
+    });
+
+    expect(content).toContain("🥇 1º — Aurora (1 voto)");
+    expect(content).toContain("1 jogo inscrito · 1 voto registrado.");
+    expect(content).not.toContain("votos registrados");
+  });
+
+  test("sem inscrição não há o que anunciar", () => {
+    expect(() => buildResultsPost({ jam: JAM, entries: [] })).toThrow(/não tem jogos inscritos/i);
+    expect(() => buildResultsPost({ jam: JAM })).toThrow(/não tem jogos inscritos/i);
+  });
+
+  test("sem slug não inventa link de ranking", () => {
+    const content = buildResultsPost({
+      jam: { theme: "Pixel art" },
+      entries: [entry("a", "Aurora", 2, "2026-03-02T12:00:00.000Z")],
+    });
+
+    expect(content).not.toContain("Ranking completo");
+    // O evento é o nome público da jam; faltando, o post não pode sair sem título.
+    expect(content.startsWith('Resultado da game jam "Game jam"')).toBe(true);
   });
 });

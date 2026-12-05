@@ -215,6 +215,17 @@ export default function GameJamPage({ initialJam }) {
     }
   }
 
+  /**
+   * Anuncia o resultado no feed. O texto é montado pela API a partir do
+   * ranking — a tela não manda conteúdo, só o pedido.
+   */
+  async function handlePublishResults() {
+    if (await request(`/api/v1/game-jams/${jam.slug}/results`)) {
+      setNotice("Resultado publicado no feed.");
+      await refresh();
+    }
+  }
+
   function setField(key, value) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
@@ -418,6 +429,34 @@ export default function GameJamPage({ initialJam }) {
               </Link>{" "}
               para votar. Um voto por pessoa, e ninguém vota no próprio jogo.
             </p>
+          )}
+
+          {/*
+            Anúncio do resultado: fica aqui, embaixo do ranking, porque é o
+            ranking que o organizador está olhando quando decide publicar. O
+            botão só existe depois do fim da votação — antes disso a API recusa,
+            e um botão que sempre falha não é botão.
+          */}
+          {finished && jam.can_manage && (
+            <div className={styles.publishBlock}>
+              {jam.results_post_id ? (
+                <p className={styles.panelHint}>
+                  O resultado está anunciado no feed.{" "}
+                  <Link href={`/agenda/${jam.event_id}`} className={styles.factLink}>
+                    Ver os posts do evento
+                  </Link>
+                </p>
+              ) : (
+                <>
+                  <button type="button" className={styles.primary} onClick={handlePublishResults} disabled={busy}>
+                    {busy ? "Publicando..." : "Publicar resultado no feed"}
+                  </button>
+                  <p className={styles.panelHint}>
+                    O post sai na sua conta: três primeiros colocados, total de inscritos e votos, e o link deste ranking.
+                  </p>
+                </>
+              )}
+            </div>
           )}
         </section>
 

@@ -1,9 +1,21 @@
 import database from "infra/database";
 import { NotFoundError, ValidationError, ForbiddenError } from "infra/errors.js";
 import { generateUniqueSlug } from "lib/slug";
-import { jamPhase, canSubmitEntry, canVote, showsResults, canEditWindows, rankEntries, validateJamWindows, JAM_WINDOW_FIELDS } from "lib/gameJam";
+import {
+  JAM_PHASE,
+  jamPhase,
+  canSubmitEntry,
+  canVote,
+  showsResults,
+  canEditWindows,
+  rankEntries,
+  validateJamWindows,
+  buildResultsPost,
+  JAM_WINDOW_FIELDS,
+} from "lib/gameJam";
 import event from "./event.js";
 import game from "./game.js";
+import post from "./post.js";
 
 /**
  * Game jams: sistema de submissão, votação e ranking de um evento `game_jam`.
@@ -727,6 +739,92 @@ async function clearVote(slug, userId) {
   });
 }
 
+/* =========================================================
+ * Escrita — anúncio do resultado no feed
+ * ========================================================= */
+
+/**
+ * Publica o resultado da jam como post no feed.
+ *
+ * Quem organiza decide *quando* anunciar, e não o relógio: a fase `results`
+ * começa sozinha quando a votação fecha, mas o anúncio é ato de comunicação —
+ * pode esperar a apuração de um empate, uma premiação ao vivo ou o texto do
+ * organizador. Um post automático no minuto do fecho seria notícia velha por
+ * definição.
+ *
+ * As recusas, na ordem em que importam:
+ *
+ *  - **cancelada** não tem resultado (o ranking já sumiu da página);
+ *  - **votação aberta** não anuncia parcial: a jam esconde a contagem durante a
+ *    votação de propósito (`showsResults`), e o post faria o contrário;
+ *  - **sem inscrição** não tem ranking — `buildResultsPost` recusa por último,
+ *    para a regra do texto morar num lugar só.
+ *
+ * Publicar de novo **não duplica**: se já existe post, devolve o mesmo id com
+ * `created: false` (a rota responde 200 em vez de 201). O `UPDATE` condicional é
+ * o que sustenta isso com dois cliques simultâneos: quem perde a corrida apaga o
+ * post que acabou de criar. A pontuação de reputação desse post perdido não é
+ * revertida — é o custo de dois cliques no mesmo segundo, e revertê-la exigiria
+ * uma transação em volta de `post.create`, que abre a dele.
+ *
+ * @returns {Promise<{post_id: string, created: boolean}>}
+ */
+async function publishResults(slug, userId) {
+  const jam = await findRowBySlug(slug);
+  await assertCanManage(jam, userId);
+
+  const phase = jamPhase(jam);
+
+  if (phase === JAM_PHASE.cancelled) {
+    throw new ValidationError({
+      message: "Uma jam cancelada não tem resultado para publicar.",
+      action: "As inscrições e os votos ficaram gravados, mas o ranking não é resultado.",
+    });
+  }
+
+  if (!showsResults(phase)) {
+    throw new ValidationError({
+      message: "O resultado só pode ser anunciado depois do fim da votação.",
+      action: "Enquanto a votação estiver aberta a contagem é parcial — e a jam esconde a parcial de propósito.",
+    });
+  }
+
+  if (jam.results_post_id) return { post_id: jam.results_post_id, created: false };
+
+  const entries = await findEntries(jam.id, { withVotes: true });
+  const content = buildResultsPost({ jam, entries });
+
+  const created = await post.create({
+    author_id: userId,
+    organization_id: jam.organization_id ?? null,
+    event_id: jam.event_id,
+    content,
+  });
+
+  const claimed = await database.query({
+    text: `
+      UPDATE game_jams
+      SET results_post_id = $1, updated_at = now()
+      WHERE id = $2 AND results_post_id IS NULL
+      RETURNING results_post_id
+    `,
+    values: [created.id, jam.id],
+  });
+
+  if (claimed.rowCount === 1) return { post_id: created.id, created: true };
+
+  // Outra requisição publicou primeiro: este post seria o segundo anúncio da
+  // mesma lista. Sai do feed em vez de ficar como duplicata.
+  await post.deleteById(created.id);
+
+  const current = await database.query({
+    text: "SELECT results_post_id FROM game_jams WHERE id = $1",
+    values: [jam.id],
+  });
+
+  return { post_id: current.rows[0]?.results_post_id ?? null, created: false };
+}
+
 const gameJam = {
   findAll,
   findBySlug,
@@ -739,6 +837,7 @@ const gameJam = {
   withdrawEntry,
   castVote,
   clearVote,
+  publishResults,
 };
 
 export default gameJam;

@@ -216,3 +216,75 @@ function compareEntries(a, b) {
 
   return String(a.game_name ?? "").localeCompare(String(b.game_name ?? ""), "pt-BR");
 }
+
+/* =========================================================
+ * Anúncio do resultado no feed
+ * ========================================================= */
+
+/** Medalha das três primeiras posições. Empate na posição dá a mesma medalha. */
+export const JAM_RESULTS_MEDALS = Object.freeze({ 1: "🥇", 2: "🥈", 3: "🥉" });
+
+/** Quantas posições o post anuncia; do quarto em diante fica difícil de ler. */
+export const JAM_RESULTS_POST_POSITIONS = 3;
+
+/**
+ * Texto do post que anuncia o resultado da jam.
+ *
+ * Fica aqui, e não no model, porque é formatação: o model decide *se* publica
+ * (fase, permissão, repetição) e este arquivo decide *o que* o post diz. Sem
+ * banco e sem relógio, o teste fixa o texto em vez de fixar um pedaço dele.
+ *
+ * Regras do texto, todas para o post não mentir:
+ *
+ *  - o título é o do **evento**, que é o nome público da jam;
+ *  - as posições vêm de `rankEntries`, então empate sai como empate (dois 2º)
+ *    e a medalha acompanha a posição, não a ordem da linha;
+ *  - só as três primeiras posições entram na lista — o resto é o link do
+ *    ranking, porque um post com quarenta linhas deixa de ser lido;
+ *  - o rodapé conta inscritos e votos **do conjunto inteiro**, não só dos
+ *    primeiros: é o tamanho da jam que dá sentido ao resultado.
+ *
+ * É texto puro: o card do feed não interpreta Markdown, então nada de negrito
+ * que apareceria como asterisco na tela.
+ *
+ * @param {object} params
+ * @param {object} params.jam linha de `game_jams` (usa `event_title`, `theme`, `slug`)
+ * @param {Array<object>} params.entries entradas com `vote_count`
+ * @returns {string} conteúdo do post, com quebras de linha
+ */
+export function buildResultsPost({ jam, entries = [] } = {}) {
+  const ranked = rankEntries(entries);
+
+  if (ranked.length === 0) {
+    throw new ValidationError({
+      message: "Esta jam não tem jogos inscritos, então não há resultado para anunciar.",
+      action: "Uma jam sem inscrição não tem ranking: o post só teria título.",
+    });
+  }
+
+  const winners = ranked.filter((entry) => Number(entry.position) <= JAM_RESULTS_POST_POSITIONS);
+  const totalVotes = ranked.reduce((sum, entry) => sum + (Number(entry.vote_count) || 0), 0);
+  const eventTitle = jam?.event_title ?? "Game jam";
+  const theme = jam?.theme ?? "livre";
+
+  const lines = [`Resultado da game jam "${eventTitle}" — tema: ${theme}.`, ""];
+
+  for (const entry of winners) {
+    const medal = JAM_RESULTS_MEDALS[entry.position];
+    const prefix = medal ? `${medal} ${entry.position}º` : `${entry.position}º`;
+    lines.push(`${prefix} — ${entry.game_name} (${countLabel(entry.vote_count, "voto", "votos")})`);
+  }
+
+  lines.push("");
+  lines.push(`${countLabel(ranked.length, "jogo inscrito", "jogos inscritos")} · ${countLabel(totalVotes, "voto registrado", "votos registrados")}.`);
+
+  if (jam?.slug) lines.push(`Ranking completo em /game-jams/${jam.slug}`);
+
+  return lines.join("\n");
+}
+
+/** `1 voto` / `7 votos` — singular junto do número, do jeito que se lê. */
+function countLabel(count, singular, plural) {
+  const value = Number(count) || 0;
+  return `${value} ${value === 1 ? singular : plural}`;
+}

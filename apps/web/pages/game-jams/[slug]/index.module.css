@@ -303,6 +303,21 @@
   cursor: not-allowed;
 }
 
+/* Bloco do anúncio do resultado: botão e explicação empilhados, alinhados à
+   esquerda — o `panelHint` acima usa margem própria e aqui vira parte do bloco. */
+.publishBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.publishBlock .panelHint {
+  margin: 0;
+  max-width: 62ch;
+}
+
 .entries {
   display: flex;
   flex-direction: column;
