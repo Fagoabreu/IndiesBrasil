@@ -234,47 +234,12 @@
 
 /* ========================================
    HIGHLIGHTS — uma linha por tipo
+   O interior da linha (cabeçalho, setas e a faixa rolável) mora em
+   `components/HighlightCarousel/HighlightCarousel.module.css`. Aqui fica só o
+   respiro ENTRE as linhas, que é layout da página.
 ======================================== */
 .highlightGroup + .highlightGroup {
   margin-top: 2.25rem;
-}
-
-.highlightGroupHeader {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-/* Título da linha: `<h3>` abaixo do `<h2>` da seção — é o que diz onde terminam
-   os jogos e começam os jogos de mesa, sem depender do selo sobre a arte. */
-.highlightGroupTitle {
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--fgColor-default);
-  margin: 0;
-}
-
-.highlightGroupLink {
-  flex-shrink: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--brand-primary);
-  text-decoration: none;
-}
-
-.highlightGroupLink:hover {
-  text-decoration: underline;
-}
-
-/* As três colunas vêm de `HIGHLIGHTS_PER_TYPE` × a largura disponível: em
-   1200px, `repeat(3, 1fr)` dá ~380px por card com o banner 16:9 intacto. */
-.highlightGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: var(--space-4);
 }
 
 /* ========================================
@@ -381,12 +346,6 @@
 
   .section {
     margin-bottom: 3rem;
-  }
-
-  /* Um card por linha no celular: a grade de 3 colunas daria cards de ~100px,
-     onde o banner 16:9 some. */
-  .highlightGrid {
-    grid-template-columns: 1fr;
   }
 }
 

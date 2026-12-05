@@ -29,24 +29,24 @@ function isOptimizable(src) {
   }
 }
 
-export default function HighlightCard({ item }) {
+export default function HighlightCard({ item, className = "" }) {
   const { type, name, slug, short_description, banner_url, studio_name, studio_logo_url } = item;
   const routeBase = HIGHLIGHT_TYPE_ROUTES[type] || "/";
   const typeLabel = HIGHLIGHT_TYPE_LABELS[type] || type;
 
   return (
-    <Link href={`${routeBase}/${slug}`} className={styles.card}>
+    <Link href={`${routeBase}/${slug}`} className={`${styles.card} ${className}`.trim()}>
       {/* Banner / cover */}
       <div className={styles.cardBanner}>
         {banner_url ? (
-          /* Uma linha por tipo: a grade fica em 3 colunas no desktop (o mesmo
-             número de `HIGHLIGHTS_PER_TYPE`), então um `sizes` de 25vw
-             desenharia a imagem maior que o card. */
+          /* O card tem largura fixa no carrossel (`clamp(210px, 22vw, 260px)` em
+             `HighlightCarousel.module.css`): `sizes` acompanha o CSS, e não um
+             `33vw` de grade que já não existe mais. */
           <Image
             src={banner_url}
             alt={name}
             fill
-            sizes="(max-width: 768px) 100vw, (max-width: 1100px) 50vw, 33vw"
+            sizes="(max-width: 640px) 74vw, 260px"
             className={styles.bannerImg}
             unoptimized={!isOptimizable(banner_url)}
           />
@@ -78,6 +78,7 @@ export default function HighlightCard({ item }) {
 }
 
 HighlightCard.propTypes = {
+  className: PropTypes.string,
   item: PropTypes.shape({
     type: PropTypes.oneOf(HIGHLIGHT_TYPES).isRequired,
     name: PropTypes.string.isRequired,

@@ -1,0 +1,138 @@
+/* Linha de destaques: cabeçalho à esquerda/topo e uma faixa rolável de cards.
+
+   O espaçamento **entre** linhas não mora aqui: é `.highlightGroup + .highlightGroup`
+   em `pages/index.module.css`, porque margem de um componente para o vizinho é
+   decisão da página. */
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+/* Título da linha: `<h3>` abaixo do `<h2>` da seção — é o que diz onde terminam
+   os jogos e começam os jogos de mesa, sem depender do selo sobre a arte. */
+.title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fgColor-default);
+  margin: 0;
+  /* O título pode encolher; as setas e o "Ver todos" não. */
+  min-width: 0;
+}
+
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.nav {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* Alvo de 30px: o mínimo confortável para o mouse, e o par de setas ao lado do
+   "Ver todos" não rouba a largura do título no celular (~64px no total). */
+.navButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 50%;
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+
+.navButton:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+  background: rgba(var(--brand-rgb-primary), 0.08);
+}
+
+.navButton:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+/* Desabilitado, não escondido: o botão que sai da tela quando a linha chega ao
+   fim faz o cabeçalho pular de largura. Opacidade mantém o lugar dele. */
+.navButton:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.link {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* `overflow-x: auto` + `scroll-snap` no container, cards de largura fixa como
+   itens flex: o carrossel é a própria faixa, sem posição absoluta nem JS para
+   desenhar os cards (`scrollTo` só move o scroll).
+
+   `overflow-y: hidden` vem de graça junto com o eixo X (não há como ter um eixo
+   visível e o outro não), então o `padding-block` existe para o
+   `translateY(-3px)` e a sombra do hover do card não serem cortados no topo. */
+.track {
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 6px 4px;
+  scroll-snap-type: x proximity;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  /* A barra de rolagem some porque as setas e o card cortado na borda já dizem
+     que a linha continua; a nativa no Windows ocuparia 15px de altura. */
+  scrollbar-width: none;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}
+
+/* Card fixo em vez de `fr`: numa grade de 3 colunas o card acompanhava a tela,
+   mas num carrossel ele precisa ter sempre a mesma largura — é o que faz o
+   `scrollByPage` cair no começo exato do card e o próximo aparecer pela metade
+   na borda, sinal de que há mais. */
+.slide {
+  flex: 0 0 clamp(210px, 22vw, 260px);
+  scroll-snap-align: start;
+}
+
+@media (max-width: 640px) {
+  /* No celular, ~3/4 da tela: cabe um card legível e o seguinte aparece, que é
+     o convite ao deslize (o `scroll-snap` cuida do encaixe). */
+  .slide {
+    flex-basis: 74%;
+  }
+}
+
+/* Quem pediu menos movimento recebe o clique como salto: `behavior: "smooth"`
+   do JS já respeita a preferência, e o `scroll-behavior` do CSS cobre o resto
+   (trackpad, teclado). */
+@media (prefers-reduced-motion: reduce) {
+  .track {
+    scroll-behavior: auto;
+  }
+}
