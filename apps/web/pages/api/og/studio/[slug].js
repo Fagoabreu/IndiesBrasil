@@ -3,7 +3,13 @@
  *
  * Renderiza um **card PNG** com o mesmo fundo dos cards do site (ver
  * `svgCardHeader` em `lib/og-image.js`): superfície clara, faixa com o banner do
- * estúdio no topo e o logo sobreposto a ela — o desenho do `studioCard`.
+ * estúdio no topo e o logo sobreposto a ela.
+ *
+ * A faixa vem do herói da página do estúdio, não do `StudioCard`: o cartão das
+ * listagens passou a abrir com a placa do logo (sem banner). Aqui o desenho
+ * continua sendo "banner com o logo subindo sobre ele" porque o preview de link
+ * é a primeira impressão do estúdio, e a faixa dá contexto de cor que um quadrado
+ * de logo sozinho não dá.
  *
  * Decisões que valem explicação:
  *
@@ -71,7 +77,7 @@ const LAYOUT = { banner: 196, badge: 188, badgeOverlap: 78, nameY: 400, pitchY: 
  * Card do estúdio, com o fundo dos cards do site.
  *
  * A faixa do topo traz o banner do estúdio (ou o gradiente da marca, quando não
- * há banner) e o logo sobe sobre ela — o mesmo desenho do `studioCard`.
+ * há banner) e o logo sobe sobre ela — o desenho do herói da página do estúdio.
  */
 async function renderStudioSvg(studio) {
   const name = String(studio.name || "Estúdio");

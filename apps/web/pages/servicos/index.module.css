@@ -216,7 +216,9 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  /* Mesmo piso de `/estudios`: os dois desenham o mesmo `StudioCard`, e colunas
+     de larguras diferentes deixariam a placa do logo com duas densidades. */
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
