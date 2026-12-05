@@ -2,7 +2,7 @@
 
 Plano de evolução da plataforma em cinco fases. Cada fase entrega algo utilizável por si mesmo: nada aqui depende de a seguinte existir.
 
-> Status conferido no código em 02/12/2026. Para o retrato do que já está no ar, ver [funcionalidades.md](./funcionalidades.md) — este arquivo fala do que vem depois. O único item aberto da fase atual está detalhado em [verificacao-de-membros.md](./verificacao-de-membros.md).
+> Status conferido no código em 05/12/2026. Para o retrato do que já está no ar, ver [funcionalidades.md](./funcionalidades.md) — este arquivo fala do que vem depois. O único item aberto da fase atual está detalhado em [verificacao-de-membros.md](./verificacao-de-membros.md).
 
 ---
 
@@ -15,13 +15,13 @@ Plano de evolução da plataforma em cinco fases. Cada fase entrega algo utiliz�
 
 ## Visão geral
 
-| Fase | Ano  | Tema                         | Estado                            |
-| ---- | ---- | ---------------------------- | --------------------------------- |
-| 1    | 2025 | Infraestrutura               | ✅ concluída                      |
-| 2    | 2026 | Rede social                  | 🟡 em andamento                   |
-| 3    | 2027 | Armazenamento e distribuição | 🟡 em andamento (game jams no ar) |
-| 4    | 2028 | Gestão de projetos           | ⬜ planejado                      |
-| 5    | 2029 | Loja                         | 🟡 base pronta, vendas desligadas |
+| Fase | Ano  | Tema                         | Estado                                |
+| ---- | ---- | ---------------------------- | ------------------------------------- |
+| 1    | 2025 | Infraestrutura               | ✅ concluída                          |
+| 2    | 2026 | Rede social                  | 🟡 em andamento                       |
+| 3    | 2027 | Armazenamento e distribuição | 🟡 em andamento (jams e builds no ar) |
+| 4    | 2028 | Gestão de projetos           | ⬜ planejado                          |
+| 5    | 2029 | Loja                         | 🟡 base pronta, vendas desligadas     |
 
 ---
 
@@ -57,7 +57,7 @@ Objetivo: virar a comunidade onde o desenvolvedor indie brasileiro se apresenta,
 | **Classificação indicativa e de IA**                                                     | ✅     | Questionário alinhado ao ClassInd e ao ECA Digital, selos de monetização e faixas de uso de IA (0 a 5)                                                                                                                                                                                                                                         |
 | **Videoconferência de estúdios**                                                         | ✅     | Galene por estúdio, sala por reunião, JWT com escopo de estúdio e encerramento com expulsão                                                                                                                                                                                                                                                    |
 | **Notícias, avaliações e aulas**                                                         | ✅     | Notícias com checagem, análises de jogo/jogo de mesa/livro/asset e cursos com aula em PDF                                                                                                                                                                                                                                                      |
-| **Moderação, sugestões e denúncias**                                                     | ✅     | Fila de denúncias, moderação por tipo de alvo, bloqueio aplicado em listagem/detalhe/sitemap e filas de sugestão de profissão, serviço e gênero                                                                                                                                                                                                |
+| **Moderação, sugestões e denúncias**                                                     | ✅     | Fila de denúncias, moderação por tipo de alvo, bloqueio aplicado em listagem/detalhe/sitemap/download e filas de sugestão de profissão, serviço e gênero                                                                                                                                                                                       |
 | **Verificação de estúdio**                                                               | 🟢     | Dois selos com nomes próprios: **CNPJ conferido** (pedido pelo estúdio, fila em `/admin/verificacoes`, revogação com motivo, prazo de 12 meses) e **Domínio verificado** (desafio `TXT` em `_jogosocial.<domínio>`, conferência automática, prazo de 6 meses); ambos na ficha, no press kit e no card. Falta só a verificação de pessoa física |
 | **Verificação de pessoa física**                                                         | ⏳     | Só pela porta da gov.br — documento de identificação é dado de risco alto sob a LGPD e não entra na plataforma                                                                                                                                                                                                                                 |
 
@@ -75,7 +75,7 @@ Objetivo: parar de ser catálogo e passar a hospedar. É a fase mais cara e a qu
 
 > **Começou pelo item que não dependia da decisão de storage.** Game jams não hospedam arquivo: inscrevem um jogo que já está no catálogo, recebem votos e publicam ranking. Foi o único item da fase que podia sair sem escolher fornecedor de banda — e o que a comunidade usa antes de precisar de download.
 
-> **Depois veio o binário, já com o fornecedor escolhido.** `game_builds` guarda o metadado e `game_entitlements` guarda o direito — o arquivo em si nunca passa pelo servidor: o navegador envia e baixa direto do bucket por URL assinada, e o driver local só existe para `npm run dev` e para a suíte de integração.
+> **Depois veio o binário, já com o fornecedor escolhido.** `game_builds` guarda o metadado e `game_entitlements` guarda o direito — o arquivo em si nunca passa pelo servidor: o navegador envia e baixa direto do bucket por URL assinada, e o driver local só existe para `npm run dev` e para a suíte de integração. O binário também já pode ser retirado do ar: `game_build` virou tipo de alvo da moderação, e o bloqueio derruba o arquivo da lista e do download sem apagar o objeto no bucket.
 
 | Item                                                                                                                 | Nota de partida                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,7 +83,7 @@ Objetivo: parar de ser catálogo e passar a hospedar. É a fase mais cara e a qu
 | **Armazenamento de jogos** — rodar no navegador ou guardar o instalador/executável                                   | 🟢 A trilha do binário saiu: plataforma, arquivo e download em `/api/v1/games/[slug]/builds`, com as regras em `lib/gameBuilds.js` e o objeto no bucket. O servidor não toca no arquivo — o navegador envia e baixa direto por URL assinada. Falta a trilha web (HTML5/WebGL/WASM em iframe com sandbox), que reaproveita o mesmo pacote `web` já guardado                      |
 | **Game jams** com integração com a agenda e postagens                                                                | ✅ O sistema saiu: jam é o sistema de um evento `game_jam` (tema, regras e três prazos), com inscrição por quem administra o jogo, **um voto por pessoa** (troca o voto, sem auto-voto) e ranking com empate dividindo o lugar — contagem só depois do fecho. `/game-jams`, `/game-jams/[slug]` e `/game-jams/nova?event=`. Falta ligar ao feed: resultado automático como post |
 | **Integração Git / deploy automático** de demos e executáveis                                                        | Pipeline que transforma um push ou tag do repositório do estúdio em build publicado, com histórico de versão                                                                                                                                                                                                                                                                    |
-| **Storage do jogo final** (jogos gratuitos)                                                                          | 🟢 Jogo gratuito já tem onde morar: `access = open` baixa sem licença, com contador de downloads e link assinado de vida curta. Falta a política de moderação de binário antes de abrir para qualquer conta                                                                                                                                                                     |
+| **Storage do jogo final** (jogos gratuitos)                                                                          | 🟢 Jogo gratuito já tem onde morar: `access = open` baixa sem licença, com contador de downloads e link assinado de vida curta. Falta a política escrita de remoção antes de abrir para qualquer conta — a **retirada do ar** já existe: denúncia e bloqueio de `game_build` derrubam o arquivo da lista e do download sem apagar o objeto                                      |
 | **Direito de download do comprador** (entitlement)                                                                   | ✅ Saiu: `game_entitlements` guarda uma linha por pessoa e jogo, concedida **na mesma transação** que grava `store_orders.status = paid` — não existe estado "pago sem licença". Revogar preenche `revoked_at` em vez de apagar, e o download restrito consulta a licença, nunca o preço da loja                                                                                |
 | **Área de divulgação de crowdfunding**                                                                               | Vitrine de campanha em andamento, com link externo e prazo — não é gateway de pagamento                                                                                                                                                                                                                                                                                         |
 | **Financiamento da rede social** (sustentável, sem foco no lucro)                                                    | Definir o modelo antes de crescer: doação recorrente, apoio de estúdios, edital ou serviço pago. Muda o que a fase 5 pode ser                                                                                                                                                                                                                                                   |
@@ -91,7 +91,7 @@ Objetivo: parar de ser catálogo e passar a hospedar. É a fase mais cara e a qu
 **O que o primeiro upload de binário deixou em aberto:**
 
 - **Custo de armazenamento, não de banda.** Com R2 o egress sai da conta, mas o GB guardado é pago todo mês e o arquivo publicado fica lá indefinidamente: o teto por obra (4 arquivos de até 2 GB) é o que mantém a conta previsível — falta medir o custo real do primeiro mês.
-- **Moderação de executável** é diferente de moderação de texto: malware, licença de conteúdo de terceiro e DMCA exigem política escrita e um canal de remoção.
+- **Moderação de executável** é diferente de moderação de texto: malware, licença de conteúdo de terceiro e DMCA exigem política escrita e um canal de remoção. A **mecânica** já saiu — denúncia e bloqueio de `game_build`, com o objeto preservado no bucket e revogação que devolve o arquivo —, mas mecânica não é política: falta o texto e o canal público para quem detém os direitos.
 - **Backup e retenção**: hoje o dado de texto está num único Postgres. Guardar binário sem política de backup é pior que não guardar.
 
 **Critério de saída:** um jogo publicado na plataforma pode ser baixado ou jogado no navegador sem sair do site, com custo por obra conhecido e plano de remoção em caso de denúncia.

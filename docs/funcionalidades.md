@@ -2,7 +2,7 @@
 
 Inventário completo da aplicação, organizado por módulo. Serve como referência para apresentação, onboarding de equipe e planejamento de produto.
 
-> Rotas e comportamentos conferidos no código em 13/11/2026. Os números do projeto mudam com o tempo; as contagens abaixo são um retrato dessa data.
+> Rotas e comportamentos conferidos no código em 05/12/2026. Os números do projeto mudam com o tempo; as contagens abaixo são um retrato dessa data.
 >
 > Para gravar a apresentação, use o [roteiro do vídeo](./roteiro-video.md).
 
@@ -26,12 +26,12 @@ A Jogos Social é o portal da comunidade de desenvolvimento de jogos independent
 
 | Item                      | Quantidade |
 | ------------------------- | ---------- |
-| Páginas (fora da API)     | 80         |
-| Rotas de API              | 176        |
-| Arquivos em `models/`     | 44         |
-| Migrações de banco        | 101        |
-| Arquivos em `components/` | 95         |
-| Arquivos de teste         | 161        |
+| Páginas (fora da API)     | 89         |
+| Rotas de API              | 200        |
+| Arquivos em `models/`     | 52         |
+| Migrações de banco        | 113        |
+| Arquivos em `components/` | 109        |
+| Arquivos de teste         | 215        |
 
 Stack: Next.js (Pages Router), React, Primer React, PostgreSQL com `node-pg-migrate`, Cloudinary para imagens, Galene para webconferência e `ffmpeg.wasm` para compressão de vídeo no cliente.
 
@@ -199,6 +199,7 @@ Nove abas, cada uma com seu editor:
 - **Press kit** por obra, com factsheet, descrição em níveis, mídia, equipe e contato de imprensa.
 - **Arquivos do jogo (builds)**: o estúdio publica o instalador por plataforma — Windows, macOS, Linux, Android e pacote web — e o arquivo vai do navegador direto para o bucket (Cloudflare R2) por URL assinada; o servidor nunca toca no binário. Teto de **2 GB por arquivo** e **4 arquivos por jogo**. A publicação fica na aba **Arquivos** da edição do jogo (configurações do estúdio); o download aparece na seção **Baixar o jogo** da ficha.
 - **Download livre ou por licença**: arquivo `open` baixa para qualquer visitante; arquivo `entitled` exige licença em `game_entitlements`, concedida automaticamente na mesma transação que marca o pedido como **Pago**. Revogar a licença corta o download na hora.
+- **Arquivo retirado do ar**: um build denunciado e bloqueado pela moderação (`target_type = game_build`) sai da seção **Baixar o jogo** e o download responde `404` — para visitante, para quem comprou e para o estúdio. O objeto continua no bucket, então revogar o bloqueio devolve o arquivo; apagar o build é que remove de vez, com as denúncias e bloqueios que apontavam para ele. O estúdio continua vendo o arquivo na aba **Arquivos**, com o selo **Retirado do ar**, em vez de o arquivo sumir sem explicação.
 - **Edição** por quem é admin, criador ou membro ativo do estúdio.
 
 **Rotas:** `/jogos`, `/jogos/[slug]`, `/jogos/[slug]/press-kit`
@@ -406,7 +407,8 @@ Sobre a compressão de vídeo:
 ## 13. Administração e moderação
 
 - **Fila de denúncias** com resolução: validar (impacta reputação positivamente) ou arquivar (penaliza).
-- **Moderação de conteúdo** por tipo de alvo: post, usuário, estúdio, jogo, jogo de mesa, livro, asset e conversa.
+- **Moderação de conteúdo** por tipo de alvo: post, usuário, estúdio, jogo, jogo de mesa, livro, asset, conversa e arquivo de jogo (build).
+- **Bloqueio de arquivo de jogo** derruba o build da lista pública e do download (`404`) sem apagar o objeto no bucket; revogar devolve o arquivo, e apagar o build limpa as denúncias e bloqueios que apontavam para ele.
 - **Leitura de conversas denunciadas** em modo somente leitura, restrita a administradores.
 - **Congelamento de conversa** — os dois lados leem o histórico, ninguém escreve.
 - **Catálogos**:
@@ -516,7 +518,7 @@ Sobre a compressão de vídeo:
 
 - **Loja**: o módulo está completo, mas as vendas estão **desligadas** por `NEXT_PUBLIC_STORE_SALES_ENABLED`. Não há checkout nem pagamento online — o pedido é registrado e conduzido pelo estúdio.
 - **Game jam**: um voto por pessoa, sem nota por critério e sem júri; o ranking é a contagem de votos. Não há post automático de resultado nem notificação de inscrição — o acompanhamento é pela página da jam.
-- **Armazenamento de jogo**: o instalador **já é hospedado** — builds por plataforma, com teto de 2 GB por arquivo e 4 por jogo, enviados direto ao bucket por URL assinada. O que falta é o **player no navegador**: o pacote `web` (HTML5/WebGL/WASM) fica guardado, mas ainda não é servido em iframe com sandbox. Assets seguem fora (`assets.external_url`). Sem bucket configurado, o driver local grava em `apps/web/.storage` — bom para `dev` e para os testes, impróprio para produção.
+- **Armazenamento de jogo**: o instalador **já é hospedado** — builds por plataforma, com teto de 2 GB por arquivo e 4 por jogo, enviados direto ao bucket por URL assinada. Arquivo denunciado pode ser **retirado do ar** pela moderação (`game_build`): sai da lista e do download, com o objeto preservado no bucket para o bloqueio ser reversível. O que falta é o **player no navegador**: o pacote `web` (HTML5/WebGL/WASM) fica guardado, mas ainda não é servido em iframe com sandbox. Assets seguem fora (`assets.external_url`). Sem bucket configurado, o driver local grava em `apps/web/.storage` — bom para `dev` e para os testes, impróprio para produção. E ainda não há **política escrita** de remoção do binário: malware, DMCA e um canal público para quem detém os direitos.
 - **Mensagens**: não há tempo real; a conversa atualiza por consulta a cada 15 segundos.
 - **Ajuda e suporte**: `/construcao/ajuda` e `/construcao/suporte` são páginas de "em construção".
 - **Cursos**: não há certificado nem trilha obrigatória.
@@ -530,4 +532,4 @@ Sobre a compressão de vídeo:
 
 O que ainda não existe está no [roadmap](./roadmap.md), organizado em cinco fases (2025 → 2029), com o status de cada item conferido no código. Os dois selos de estúdio (**CNPJ conferido** e **Domínio verificado**) estão no ar; a verificação de **pessoa física** segue em aberto — só pela porta da gov.br, nunca por documento. A análise das opções está em [verificacao-de-membros.md](./verificacao-de-membros.md).
 
-A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Em seguida saíram o **armazenamento de build** (Cloudflare R2, sem cobrança de egress) e o **direito de download do comprador** (`game_entitlements`, concedido na mesma transação do pedido pago). Continuam em aberto o **player de build web** em iframe com sandbox, a **política de moderação de binário** (malware, DMCA e canal de remoção) e os itens de **crowdfunding** e **financiamento da rede**.
+A **fase 3** (armazenamento e distribuição) começou pelo único item que não dependia de decidir onde o arquivo mora: **game jams** com inscrição, votação e ranking, ligadas à agenda. Em seguida saíram o **armazenamento de build** (Cloudflare R2, sem cobrança de egress) e o **direito de download do comprador** (`game_entitlements`, concedido na mesma transação do pedido pago). O **binário denunciado** também já pode ser retirado do ar: `game_build` entrou como tipo de alvo da moderação, com bloqueio reversível e o objeto preservado no bucket — o arquivo sai da lista e do download, e revogar devolve. Continuam em aberto o **player de build web** em iframe com sandbox, a **política escrita** de remoção do binário (malware, DMCA e canal público para titulares) e os itens de **crowdfunding** e **financiamento da rede**.
