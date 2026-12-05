@@ -1,6 +1,7 @@
 import orchestrator from "tests/orchestrator";
 import webserver from "infra/webserver";
 import database from "infra/database";
+import { HIGHLIGHTS_PER_TYPE } from "lib/highlights";
 import TEST_CREDENTIALS from "tests/helpers/testCredentials.js";
 import { createActivatedUserWithSession } from "tests/helpers/storeTestUtils";
 import organization from "models/organization";
@@ -67,7 +68,7 @@ describe("GET /api/v1/highlights", () => {
     expect(highlight.name).toBe("Livro Em Destaque");
   });
 
-  test("Devolve no máximo 3 itens por tipo e inclui assets que têm capa", async () => {
+  test("Devolve no máximo HIGHLIGHTS_PER_TYPE itens por tipo e inclui assets que têm capa", async () => {
     await orchestrator.clearDatabase();
     await orchestrator.runPendingMigrations();
 
@@ -85,8 +86,11 @@ describe("GET /api/v1/highlights", () => {
     // limite do destaque.
     const category = await assetCategory.findBySlug("sprites");
 
-    // 5 livros com capa: o endpoint não pode devolver os 5.
-    for (let index = 0; index < 5; index++) {
+    // Mais livros do que o limite: o endpoint não pode devolver todos. A conta
+    // parte da constante (e não do número) porque o tamanho da linha é a régua
+    // que a home usa para o carrossel — mudar um sem o outro era o bug.
+    const booksToCreate = HIGHLIGHTS_PER_TYPE + 2;
+    for (let index = 0; index < booksToCreate; index++) {
       const created = await book.create(ownerCtx.user.id, studio.id, { title: `Livro ${index}` });
       await book.update(created.slug, { cover_url_external: `https://example.com/capa-${index}.jpg` });
     }
@@ -114,7 +118,7 @@ describe("GET /api/v1/highlights", () => {
 
     const body = await response.json();
 
-    expect(body.filter((item) => item.type === "book")).toHaveLength(3);
+    expect(body.filter((item) => item.type === "book")).toHaveLength(HIGHLIGHTS_PER_TYPE);
     expect(body.filter((item) => item.type === "asset")).toHaveLength(2);
     expect(body.map((item) => item.name)).not.toContain("Asset Sem Capa");
 

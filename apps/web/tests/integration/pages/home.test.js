@@ -69,8 +69,13 @@ describe("Home (HTML servido)", () => {
     expect(html).toContain(`href="/quadrinhos/${visibleSlug}"`);
 
     // Uma linha por tipo: o agrupamento é dito por um título, não só pelo selo
-    // sobre a arte.
+    // sobre a arte. A linha é um carrossel (`HighlightCarousel`): a faixa
+    // rolável sai no HTML com os cards dentro e as setas **não** saem — elas só
+    // existem depois que o navegador mede se há o que rolar.
     expect(html).toContain("Livros e quadrinhos");
+    expect(html).toContain('id="highlights-book-title"');
+    expect(html).toContain('role="group"');
+    expect(html).not.toContain("itens anteriores");
     expect(html).toContain('href="/quadrinhos"');
 
     // O mapa de categorias é o que responde "o que existe aqui?" mesmo quando

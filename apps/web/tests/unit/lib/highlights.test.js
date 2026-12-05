@@ -31,9 +31,11 @@ describe("lib/highlights.js", () => {
     expect(HIGHLIGHT_TYPE_HEADINGS.book).toBe("Livros e quadrinhos");
   });
 
-  test("o total máximo é 3 por tipo × 4 tipos", () => {
-    expect(HIGHLIGHTS_PER_TYPE).toBe(3);
-    expect(HIGHLIGHTS_MAX_ITEMS).toBe(12);
+  test("o total máximo é 8 por tipo × 4 tipos", () => {
+    // Três era o tamanho de uma grade que cabia na tela. Com o carrossel, a
+    // linha precisa transbordar para as setas existirem (`HighlightCarousel`).
+    expect(HIGHLIGHTS_PER_TYPE).toBe(8);
+    expect(HIGHLIGHTS_MAX_ITEMS).toBe(32);
   });
 });
 

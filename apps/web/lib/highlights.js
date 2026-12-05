@@ -10,8 +10,17 @@
  * `infra/database` (o pool do Postgres iria para o bundle do navegador).
  */
 
-/** Quantos itens de **cada** tipo a seção "Destaques" mostra. */
-export const HIGHLIGHTS_PER_TYPE = 3;
+/**
+ * Quantos itens de **cada** tipo a seção "Destaques" mostra.
+ *
+ * Eram 3, o tamanho de uma grade de três colunas que cabia inteira na tela. Com
+ * a linha virando carrossel (`components/HighlightCarousel`), 3 deixaria de ser
+ * um carrossel: os cartões ocupam ~250px de 1200px, então os três continuariam
+ * visíveis e as setas não teriam para onde rolar. 8 dá duas "páginas" no
+ * desktop e oito passadas no celular, sem inflar o HTML servido (os cartões
+ * fora da tela são `loading="lazy"`).
+ */
+export const HIGHLIGHTS_PER_TYPE = 8;
 
 /**
  * Tipos na ordem das linhas de destaque na home: jogos, jogos de mesa, livros,

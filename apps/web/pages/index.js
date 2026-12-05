@@ -5,7 +5,7 @@ import styles from "./index.module.css";
 import CategoryTiles from "@/components/Landing/CategoryTiles/CategoryTiles";
 import CommunityFeed from "@/components/Landing/CommunityFeed/CommunityFeed";
 import CommunityStats from "@/components/Landing/CommunityStats/CommunityStats";
-import HighlightCard from "@/components/HighlightCard/HighlightCard";
+import HighlightCarousel from "@/components/HighlightCarousel/HighlightCarousel";
 import EventCard from "@/components/Agenda/EventCard";
 import TestimonialsSection from "@/components/Landing/TestimonialsSection";
 import { PaperAirplaneIcon, PersonIcon, VideoIcon } from "@primer/octicons-react";
@@ -300,8 +300,8 @@ function Home({ initialHighlights = [], recentPosts = [] }) {
     getUpcomingEvents();
   }, []);
 
-  // Uma linha por tipo, na ordem de `HIGHLIGHT_TYPES`: o agrupamento passa a
-  // ser dito por um título, e não só pelo selo sobre a arte.
+  // Uma linha por tipo, na ordem de `HIGHLIGHT_TYPES`. O agrupamento é dito por
+  // um título, e cada linha rola na horizontal (`HighlightCarousel`).
   const highlightGroups = groupHighlightsByType(highlights);
 
   return (
@@ -418,19 +418,17 @@ function Home({ initialHighlights = [], recentPosts = [] }) {
             </header>
 
             {highlightGroups.map((group) => (
-              <div key={group.type} className={styles.highlightGroup}>
-                <div className={styles.highlightGroupHeader}>
-                  <h3 className={styles.highlightGroupTitle}>{group.heading}</h3>
-                  <Link href={group.route} className={styles.highlightGroupLink}>
-                    Ver todos →
-                  </Link>
-                </div>
-                <div className={styles.highlightGrid}>
-                  {group.items.map((item) => (
-                    <HighlightCard key={`${item.type}-${item.slug}`} item={item} />
-                  ))}
-                </div>
-              </div>
+              /* Uma linha por tipo, agora rolável: o cabeçalho (título + setas +
+                 "Ver todos") mora no componente, o espaço entre linhas
+                 (`highlightGroup + highlightGroup`) fica aqui, na página. */
+              <HighlightCarousel
+                key={group.type}
+                type={group.type}
+                heading={group.heading}
+                route={group.route}
+                items={group.items}
+                className={styles.highlightGroup}
+              />
             ))}
           </SectionReveal>
         )}
