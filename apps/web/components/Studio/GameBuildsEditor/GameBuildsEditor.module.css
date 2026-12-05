@@ -278,3 +278,54 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Token de build (CI) ── */
+/* Bloco separado do formulário de upload: é outra forma de publicar, para
+   outro público (esteira, não navegador), e ficar dentro do `form` faria
+   parecer um campo do envio manual. */
+.token {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borderColor-muted);
+}
+
+.tokenHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tokenMeta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fgColor-muted);
+}
+
+/* Trecho literal (prefixo do token, nome do secret): monoespaçado para o "1" e
+   o "l" do segredo não se confundirem na hora de copiar. */
+.code {
+  padding: 1px 5px;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 4px;
+  background: var(--bgColor-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--fgColor-default);
+}
+
+/* Receita de CI. `overflow-x: auto` porque linha de curl não quebra bem e
+   quebrar por conta própria mente sobre o comando. */
+.snippet {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  background: var(--bgColor-inset);
+  color: var(--fgColor-default);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-x: auto;
+}

@@ -1,10 +1,13 @@
 import {
   BUILD_ACCESS,
   MAX_BUILD_BYTES,
+  MAX_SOURCE_TAG_LENGTH,
   buildFileExtension,
   buildStorageKey,
   isDownloadableBuild,
   sanitizeBuildFileName,
+  sanitizeSourceCommit,
+  sanitizeSourceTag,
   validateBuildInput,
 } from "@/lib/gameBuilds";
 
@@ -30,6 +33,10 @@ describe("Validação do envio de build", () => {
       file_name: "MeuJogo-v1.0.zip",
       size_bytes: 1024,
       access: BUILD_ACCESS.open,
+      // Upload pela tela não informa procedência: os dois campos são nulos, e o
+      // teste fixa isso para a esteira não virar requisito do envio manual.
+      source_tag: null,
+      source_commit: null,
     });
   });
 
@@ -109,5 +116,46 @@ describe("Estado do download", () => {
     expect(isDownloadableBuild({ status: "ready" })).toBe(true);
     expect(isDownloadableBuild({ status: "pending" })).toBe(false);
     expect(isDownloadableBuild(null)).toBe(false);
+  });
+});
+
+/**
+ * Procedência: o que a esteira manda junto do arquivo (`source_tag`/`commit`).
+ *
+ * É metadado de **exibição** — o servidor não confere contra o Git, porque a
+ * única prova que a plataforma dá é o token que autenticou o envio. Por isso a
+ * regra aqui é "normalize e não derrube a publicação": valor estranho vira
+ * nulo, nunca erro.
+ */
+describe("Procedência do envio", () => {
+  test("Guarda tag e commit normalizados", () => {
+    const result = validateBuildInput({
+      platform: "windows",
+      file_name: "jogo.zip",
+      size_bytes: 10,
+      source_tag: "  v1.2.0  ",
+      source_commit: "A1B2C3D4E5F6",
+    });
+
+    expect(result.source_tag).toBe("v1.2.0");
+    expect(result.source_commit).toBe("a1b2c3d4e5f6");
+  });
+
+  test("Tag sem conteúdo vira nula e não é erro", () => {
+    expect(sanitizeSourceTag("   ")).toBeNull();
+    expect(sanitizeSourceTag(null)).toBeNull();
+  });
+
+  test("Commit fora do formato hexadecimal é descartado, sem derrubar o envio", () => {
+    expect(sanitizeSourceCommit("release-final")).toBeNull();
+    expect(sanitizeSourceCommit("abc")).toBeNull();
+    expect(sanitizeSourceCommit(undefined)).toBeNull();
+  });
+
+  test("Tag longa é cortada e caractere de controle sai", () => {
+    const longTag = "v".repeat(MAX_SOURCE_TAG_LENGTH + 20);
+
+    expect(sanitizeSourceTag(longTag)).toHaveLength(MAX_SOURCE_TAG_LENGTH);
+    expect(sanitizeSourceTag("v1\u0000.0")).toBe("v1.0");
   });
 });

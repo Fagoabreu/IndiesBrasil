@@ -153,3 +153,91 @@ export async function publishReadyBuild(slug, token, input = {}, bytes = BUILD_B
 
   return confirmed.json();
 }
+
+/* ── Token de build (esteira de CI) ─────────────────────────────────────────
+ *
+ * As funções abaixo repetem as de cima com **outra credencial**: em vez do
+ * cookie de sessão, o header `Authorization: Bearer`. É a mesma rota, e o teste
+ * usa as duas para provar que o token é uma forma de autenticar — não um
+ * endpoint paralelo com regras próprias.
+ */
+
+/** Credencial da esteira: token no header, sem cookie nenhum. */
+export function buildTokenHeaders(buildToken) {
+  return { Authorization: `Bearer ${buildToken}` };
+}
+
+export function issueBuildToken(slug, token, label) {
+  return fetch(`${origin}/api/v1/games/${slug}/build-token`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(label ? { label } : {}),
+  });
+}
+
+export function getBuildToken(slug, token) {
+  return fetch(`${origin}/api/v1/games/${slug}/build-token`, { headers: jsonHeaders(token) });
+}
+
+export function revokeBuildToken(slug, token) {
+  return fetch(`${origin}/api/v1/games/${slug}/build-token`, {
+    method: "DELETE",
+    headers: authHeaders(token),
+  });
+}
+
+export function postBuildWithToken(slug, buildToken, body) {
+  return fetch(`${origin}/api/v1/games/${slug}/builds`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...buildTokenHeaders(buildToken) },
+    body: JSON.stringify(body),
+  });
+}
+
+export function confirmBuildWithToken(slug, buildId, buildToken) {
+  return fetch(`${origin}/api/v1/games/${slug}/builds/${buildId}/confirm`, {
+    method: "POST",
+    headers: buildTokenHeaders(buildToken),
+  });
+}
+
+export function deleteBuildWithToken(slug, buildId, buildToken) {
+  return fetch(`${origin}/api/v1/games/${slug}/builds/${buildId}`, {
+    method: "DELETE",
+    headers: buildTokenHeaders(buildToken),
+  });
+}
+
+/**
+ * Ciclo completo como o CI faria: `POST` com Bearer, `PUT` assinado, `confirm`.
+ *
+ * `bytes` é parâmetro pelo mesmo motivo de `publishReadyBuild`: o pacote web
+ * precisa ser um zip real.
+ */
+export async function publishReadyBuildWithToken(slug, buildToken, input = {}, bytes = BUILD_BYTES) {
+  const created = await postBuildWithToken(slug, buildToken, {
+    platform: "windows",
+    file_name: "Jogo.zip",
+    size_bytes: bytes.length,
+    ...input,
+  });
+
+  if (created.status !== 201) {
+    throw new Error(`POST de build com token falhou: ${created.status} ${await created.text()}`);
+  }
+
+  const { build, upload } = await created.json();
+  const put = await putBuild(upload.url, bytes);
+
+  if (put.status !== 200) {
+    throw new Error(`PUT assinado falhou: ${put.status} ${await put.text()}`);
+  }
+
+  const confirmed = await confirmBuildWithToken(slug, build.id, buildToken);
+
+  if (confirmed.status !== 200) {
+    throw new Error(`Confirmação com token falhou: ${confirmed.status} ${await confirmed.text()}`);
+  }
+
+  return confirmed.json();
+}

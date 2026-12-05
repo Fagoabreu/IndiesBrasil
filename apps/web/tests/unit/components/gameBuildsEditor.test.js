@@ -41,4 +41,13 @@ describe("components/Studio/GameBuildsEditor", () => {
     expect(html).not.toContain("Publicar novo arquivo");
     expect(html).not.toContain("Publicar arquivo");
   });
+
+  test("o bloco de CI não aparece para visitante", () => {
+    // O token de build é assunto de quem publica, e `canManage` só vira `true`
+    // depois da resposta da API: no primeiro desenho (servidor) ele não existe.
+    const html = render();
+
+    expect(html).not.toContain("GitHub Actions");
+    expect(html).not.toContain("INDIES_BUILD_TOKEN");
+  });
 });

@@ -98,6 +98,18 @@ export const PENDING_BUILD_TTL_HOURS = 24;
 
 const MAX_FILE_NAME_LENGTH = 160;
 
+/**
+ * Limite da tag de versão informada por quem publica (`v1.2.0`).
+ *
+ * Procedência é metadado de exibição: o servidor **não confere** contra o Git
+ * — a única prova que a plataforma dá é o token que autenticou o envio. O teto
+ * existe para o campo não virar depósito de texto.
+ */
+export const MAX_SOURCE_TAG_LENGTH = 120;
+
+/** Limite do SHA do commit (`github.sha` tem 40; abre espaço para sha256). */
+export const MAX_SOURCE_COMMIT_LENGTH = 64;
+
 /** A plataforma informada é uma do catálogo? */
 export function isBuildPlatform(value) {
   return BUILD_PLATFORM_IDS.includes(String(value));
@@ -169,13 +181,52 @@ function slugifyFileNameSegment(value) {
 }
 
 /**
+ * Normaliza a tag de versão informada no envio (`v1.2.0`, `beta-3`).
+ *
+ * Devolve `null` quando não há nada aproveitável — a tag é opcional, e um envio
+ * pela tela nunca a informa. Caracteres de controle saem porque o valor vai para
+ * a lista de arquivos na tela; o resto passa como veio, incluindo acento, porque
+ * tag de jogo também é texto de gente.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function sanitizeSourceTag(value) {
+  const raw = String(value ?? "");
+
+  // eslint-disable-next-line no-control-regex -- recusar caractere de controle é o objetivo
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+
+  return cleaned ? cleaned.slice(0, MAX_SOURCE_TAG_LENGTH) : null;
+}
+
+/**
+ * Normaliza o SHA do commit.
+ *
+ * Formato fora do esperado vira `null` em vez de erro: a procedência é enfeite
+ * de exibição, e derrubar a publicação de uma release inteira porque a esteira
+ * mandou um identificador estranho seria pior do que publicar sem ele. O que
+ * não passa é conteúdo arbitrário — só hexadecimal entra.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function sanitizeSourceCommit(value) {
+  const cleaned = String(value ?? "")
+    .trim()
+    .toLowerCase();
+
+  return /^[0-9a-f]{4,64}$/.test(cleaned) ? cleaned.slice(0, MAX_SOURCE_COMMIT_LENGTH) : null;
+}
+
+/**
  * Normaliza e valida o pedido de envio.
  *
  * A validação roda **antes** de qualquer escrita: recusar depois do INSERT
  * deixaria um `pending` órfão para cada formulário errado.
  *
- * @param {{platform?: string, file_name?: string, size_bytes?: number|string, access?: string}} input
- * @returns {{platform: string, file_name: string, size_bytes: number, access: string}}
+ * @param {{platform?: string, file_name?: string, size_bytes?: number|string, access?: string, source_tag?: string, source_commit?: string}} input
+ * @returns {{platform: string, file_name: string, size_bytes: number, access: string, source_tag: string|null, source_commit: string|null}}
  */
 export function validateBuildInput(input = {}) {
   const platform = String(input.platform ?? "").trim();
@@ -240,7 +291,16 @@ export function validateBuildInput(input = {}) {
     });
   }
 
-  return { platform, file_name: fileName, size_bytes: Math.trunc(sizeBytes), access };
+  return {
+    platform,
+    file_name: fileName,
+    size_bytes: Math.trunc(sizeBytes),
+    access,
+    // Procedência é opcional e não participa de nenhuma recusa: só a esteira a
+    // informa, e um upload pela tela chega com os dois campos nulos.
+    source_tag: sanitizeSourceTag(input.source_tag),
+    source_commit: sanitizeSourceCommit(input.source_commit),
+  };
 }
 
 /** A linha (vinda do banco) já pode ser baixada? `pending` não pode. */

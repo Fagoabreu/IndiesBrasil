@@ -5,7 +5,7 @@ import gameBuild from "models/gameBuild";
 export default createRouter()
   .use(controller.injectAnonymousOrUser)
   .get(controller.canRequest("read:game_build"), getHandler)
-  .post(controller.canRequest("create:game_build"), postHandler)
+  .post(controller.canPublishBuild(), postHandler)
   .handler(controller.errorHandlers);
 
 /**
@@ -17,12 +17,15 @@ export default createRouter()
  * `pending` (`can_manage` na resposta).
  *
  * `POST` é o **passo 1** da publicação: cria a linha `pending` e devolve a URL
- * pré-assinada para o navegador enviar o arquivo direto ao bucket. O passo 2 é
+ * pré-assinada para o cliente enviar o arquivo direto ao bucket. O passo 2 é
  * `POST .../builds/[build_id]/confirm`.
  *
- * A feature (`create:game_build`) só prova "membro ativo"; que o jogo seja
- * dele é checagem de model (`game.canEdit`), a mesma regra de inscrever um
- * jogo numa jam.
+ * A rota aceita **duas credenciais** (`controller.canPublishBuild`): a sessão de
+ * quem administra o jogo e o token de build no header `Authorization: Bearer`
+ * — é assim que uma esteira de CI publica uma release sem navegador e sem que o
+ * arquivo passe pelo servidor. A feature (`create:game_build`) só prova "membro
+ * ativo"; que o jogo seja dele (ou do token) é checagem de model
+ * (`canManageBuild`), a mesma regra de inscrever um jogo numa jam.
  */
 async function getHandler(request, response) {
   const result = await gameBuild.findByGame(request.query.slug, { userId: request.context.user?.id ?? null });
@@ -31,7 +34,7 @@ async function getHandler(request, response) {
 }
 
 async function postHandler(request, response) {
-  const result = await gameBuild.requestUpload(request.query.slug, request.context.user.id, request.body || {});
+  const result = await gameBuild.requestUpload(request.query.slug, request.context.buildActor, request.body || {});
 
   return response.status(201).json(result);
 }

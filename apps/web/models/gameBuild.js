@@ -37,7 +37,10 @@ import gameEntitlement from "./gameEntitlement.js";
  *
  *  1. **quem publica administra o jogo** (`game.canEdit`, a mesma regra de
  *     inscrever numa jam): a feature `create:game_build` só prova "membro
- *     ativo";
+ *     ativo". A exceção é o **token de build** (`models/gameBuildToken.js`),
+ *     que a esteira usa no lugar da sessão: o token já *é* a autorização e vale
+ *     só para o jogo a que pertence. As duas provas vivem em
+ *     `canManageBuild`, para nenhuma rota poder inventar uma terceira;
  *  2. **`pending` não é download**: a linha só vira `ready` depois que
  *     `headObject` confirma o objeto e o tamanho real;
  *  3. **`entitled` exige licença**: `game_entitlements`, nunca o preço do
@@ -105,6 +108,10 @@ function toPublic(row) {
     // interessa a ninguém fora do servidor.
     playable: isPlayableBuild(row),
     downloads_count: Number(row.downloads_count) || 0,
+    // Procedência (nula em upload pela tela). Só exibição: quem preenche é a
+    // esteira, e o servidor não confere contra o Git.
+    source_tag: row.source_tag || null,
+    source_commit: row.source_commit || null,
     ready_at: row.ready_at,
     created_at: row.created_at,
   };
@@ -127,22 +134,41 @@ async function findRowById(buildId) {
 }
 
 /**
+ * Quem age sobre o arquivo: a sessão de quem administra o jogo, ou o token de
+ * build **daquele** jogo.
+ *
+ * As duas provas são diferentes e o model não finge que são a mesma: a sessão
+ * passa por `game.canEdit` (dono ou admin do estúdio); o token já *é* a
+ * autorização, e vale só para o jogo a que pertence — um token do jogo A não
+ * publica no jogo B nem por engano de slug.
+ *
+ * O actor chega pronto da rota (`controller.canPublishBuild`):
+ * `{ userId }` ou `{ buildTokenGameId }`.
+ */
+async function canManageBuild(gameRow, actor = {}) {
+  if (actor.buildTokenGameId) return actor.buildTokenGameId === gameRow.id;
+
+  return game.canEdit(gameRow, actor.userId ?? null);
+}
+
+/**
  * Dono do jogo (ou admin do estúdio) pode publicar e apagar.
  *
  * A recusa é 403 com mensagem de permissão, não 404: o arquivo existe e a
  * pessoa chegou nele pela própria página do jogo — esconder não protege nada e
  * só confunde quem é membro do estúdio sem ser admin.
  */
-async function assertCanManage(build, userId) {
+async function assertCanManage(build, actor) {
   const gameRow = await game.findById(build.game_id);
-  const allowed = await game.canEdit(gameRow, userId);
 
-  if (!allowed) {
+  if (!(await canManageBuild(gameRow, actor))) {
     throw new ForbiddenError({
       message: "Só quem administra o jogo pode mexer nos arquivos.",
       action: "Peça a um administrador do estúdio para publicar ou remover o arquivo.",
     });
   }
+
+  return gameRow;
 }
 
 /**
@@ -339,11 +365,14 @@ async function findByGame(slug, { userId = null } = {}) {
  * O tamanho anunciado é validado aqui (`validateBuildInput`) e **não** é
  * gravado como verdade: quem manda é o `headObject` da confirmação. Anunciar
  * 10 MB e enviar 2 GB não pode depender da boa-fé do formulário.
+ *
+ * `actor` é `{ userId }` (tela) ou `{ buildTokenGameId }` (CI): as duas provas
+ * de permissão são diferentes e vivem em `canManageBuild`.
  */
-async function requestUpload(slug, userId, input = {}) {
+async function requestUpload(slug, actor, input = {}) {
   const gameRow = await game.findBySlug(slug);
 
-  if (!(await game.canEdit(gameRow, userId))) {
+  if (!(await canManageBuild(gameRow, actor))) {
     throw new ForbiddenError({
       message: "Só quem administra o jogo pode publicar arquivos.",
       action: "Peça a um administrador do estúdio para enviar o build.",
@@ -371,11 +400,29 @@ async function requestUpload(slug, userId, input = {}) {
 
   const inserted = await database.query({
     text: `
-      INSERT INTO game_builds (id, game_id, platform, file_name, storage_key, size_bytes, access, status, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      INSERT INTO game_builds (
+        id, game_id, platform, file_name, storage_key, size_bytes, access, status, created_by,
+        source_tag, source_commit
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING *
     `,
-    values: [buildId, gameRow.id, data.platform, data.file_name, storageKey, data.size_bytes, data.access, BUILD_STATUS.pending, userId],
+    // `created_by` fica nulo quando quem publica é o token: não há sessão, e
+    // inventar um autor seria pior do que dizer que o envio veio da esteira —
+    // a prova de quem autorizou está em `game_build_tokens.created_by`.
+    values: [
+      buildId,
+      gameRow.id,
+      data.platform,
+      data.file_name,
+      storageKey,
+      data.size_bytes,
+      data.access,
+      BUILD_STATUS.pending,
+      actor.userId ?? null,
+      data.source_tag,
+      data.source_commit,
+    ],
   });
 
   const uploadUrl = await storage.createUploadUrl({ key: storageKey });
@@ -397,10 +444,10 @@ async function requestUpload(slug, userId, input = {}) {
  * Idempotente de propósito: se a resposta da confirmação se perder no caminho,
  * repetir não pode dar erro — o estado desejado (`ready`) já está lá.
  */
-async function confirmUpload(buildId, userId) {
+async function confirmUpload(buildId, actor) {
   const build = await findRowById(buildId);
 
-  await assertCanManage(build, userId);
+  await assertCanManage(build, actor);
 
   if (build.status === BUILD_STATUS.ready) return toPublic(build);
 
@@ -651,11 +698,17 @@ async function resolvePlayFile({ buildId, token, path }) {
   };
 }
 
-/** Remove o arquivo do bucket e a linha do banco. */
+/**
+ * Remove o arquivo do bucket e a linha do banco.
+ *
+ * Só por sessão, nunca por token de build: um segredo de esteira vazado
+ * publica, mas não apaga o que a comunidade já baixou. O actor é montado aqui
+ * mesmo para deixar a diferença explícita.
+ */
 async function removeBuild(buildId, userId) {
   const build = await findRowById(buildId);
 
-  await assertCanManage(build, userId);
+  await assertCanManage(build, { userId });
 
   try {
     await storage.deleteObject(build.storage_key);
