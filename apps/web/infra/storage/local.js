@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { signStorageUrl, isSafeStorageKey, STORAGE_DOWNLOAD_TTL_SECONDS, STORAGE_UPLOAD_TTL_SECONDS } from "lib/storageUrl";
 
@@ -163,14 +163,40 @@ async function readObject(key) {
   }
 }
 
+/**
+ * Grava um objeto inteiro em memória.
+ *
+ * Existe para o pacote web: na confirmação do envio o zip é aberto e cada
+ * arquivo do jogo vira um objeto (`models/gameBuild.js`). São arquivos de
+ * alguns KB a alguns MB, e o teto do pacote (`MAX_WEB_BUILD_BYTES`) é quem
+ * garante que a soma cabe na memória do processo.
+ */
+async function putObject(key, data) {
+  const target = resolveObjectPath(key);
+  const body = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, body);
+
+  return { size: body.length };
+}
+
+/** Remove tudo abaixo de um prefixo — o inverso de gravar N arquivos. */
+async function deletePrefix(prefix) {
+  await rm(resolveObjectPath(prefix), { recursive: true, force: true });
+}
+
 const local = {
   name: "local",
   createUploadUrl,
   createDownloadUrl,
   headObject,
   deleteObject,
+  deletePrefix,
   writeObjectFromStream,
   readObject,
+  getObject: readObject,
+  putObject,
 };
 
 export default local;

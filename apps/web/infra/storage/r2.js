@@ -1,4 +1,12 @@
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { STORAGE_DOWNLOAD_TTL_SECONDS, STORAGE_UPLOAD_TTL_SECONDS } from "lib/storageUrl";
 
@@ -108,12 +116,85 @@ async function deleteObject(key) {
   await client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
 }
 
+/**
+ * Leitura do objeto pelo servidor.
+ *
+ * O caminho normal do binário **não** passa por aqui: download e envio usam URL
+ * pré-assinada e o arquivo vai do bucket direto para o navegador. Esta leitura
+ * existe para dois casos que o servidor precisa do conteúdo — abrir o zip do
+ * pacote web na confirmação e servir um arquivo do player quando o R2 é o
+ * driver ativo.
+ *
+ * `null` quando o objeto não existe, igual a `headObject`.
+ */
+async function getObject(key) {
+  try {
+    const result = await client().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+
+    return { stream: result.Body, size: Number(result.ContentLength) || 0 };
+  } catch (error) {
+    if (error.$metadata?.httpStatusCode === 404 || error.name === "NotFound" || error.name === "NoSuchKey") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Grava um objeto a partir de bytes em memória (os arquivos do pacote web). */
+async function putObject(key, data, { contentType } = {}) {
+  const body = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+
+  await client().send(
+    new PutObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      Body: body,
+      ContentLength: body.length,
+      ...(contentType ? { ContentType: contentType } : {}),
+    }),
+  );
+
+  return { size: body.length };
+}
+
+/**
+ * Remove tudo abaixo de um prefixo.
+ *
+ * S3/R2 não tem "apagar diretório": é listar e apagar em lote. `DeleteObjects`
+ * aceita 1000 chaves por chamada, e `IsTruncated` é o que garante que um pacote
+ * com mais arquivos que isso não deixe o resto no bucket.
+ */
+async function deletePrefix(prefix) {
+  let continuationToken;
+
+  do {
+    const listed = await client().send(
+      new ListObjectsV2Command({
+        Bucket: bucket(),
+        Prefix: `${prefix}/`,
+        ContinuationToken: continuationToken,
+      }),
+    );
+
+    const objects = (listed.Contents || []).map((item) => ({ Key: item.Key })).filter((item) => item.Key);
+
+    if (objects.length > 0) {
+      await client().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: objects, Quiet: true } }));
+    }
+
+    continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+  } while (continuationToken);
+}
+
 const r2 = {
   name: "r2",
   createUploadUrl,
   createDownloadUrl,
   headObject,
   deleteObject,
+  deletePrefix,
+  getObject,
+  putObject,
 };
 
 export default r2;

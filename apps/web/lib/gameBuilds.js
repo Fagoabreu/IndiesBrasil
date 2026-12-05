@@ -32,8 +32,9 @@ export const BUILD_PLATFORMS = Object.freeze([
   { id: "linux", label: "Linux", extensions: [".zip", ".7z", ".tar.gz", ".tgz", ".appimage", ".deb"] },
   { id: "android", label: "Android", extensions: [".apk", ".zip"] },
   // Build web é um pacote de arquivos estáticos (HTML5/WebGL/WASM) entregue em
-  // zip. Rodar no navegador depende de servir e sandboxar o diretório — item
-  // seguinte da fase, que reaproveita o mesmo arquivo guardado aqui.
+  // zip. Diferente das outras plataformas, ele também **roda** no site: na
+  // confirmação o zip é aberto e cada arquivo vira um objeto, servido arquivo
+  // por arquivo para o `iframe` de `/jogos/[slug]/jogar` (`lib/gamePlay.js`).
   { id: "web", label: "Navegador (pacote web)", extensions: [".zip"] },
 ]);
 
@@ -70,6 +71,20 @@ export const BUILD_STATUS = Object.freeze({
 
 /** Teto por arquivo: 2 GB. */
 export const MAX_BUILD_BYTES = 2 * 1024 ** 3;
+
+/**
+ * Teto do pacote `web`: 100 MB.
+ *
+ * Um build web não é um instalador: ele é **baixado de novo** a cada partida, no
+ * navegador de quem está jogando, e 300 MB de WASM num 4G é um jogo que ninguém
+ * abre. Baixar o teto de 2 GB para 100 MB aqui é o que impede publicar um pacote
+ * que tecnicamente sobe e na prática não roda.
+ *
+ * O número também protege o servidor: na confirmação do envio o zip é aberto
+ * para distribuir os arquivos que o player serve (`models/gameBuild.js`), e essa
+ * leitura acontece em memória.
+ */
+export const MAX_WEB_BUILD_BYTES = 100 * 1024 ** 2;
 
 /** Teto por jogo: 4 arquivos (8 GB no pior caso, ver o comentário do topo). */
 export const MAX_BUILDS_PER_GAME = 4;
@@ -204,6 +219,15 @@ export function validateBuildInput(input = {}) {
     throw new ValidationError({
       message: `O arquivo tem ${formatBytesPtBr(sizeBytes)} e o limite por arquivo é ${formatBytesPtBr(MAX_BUILD_BYTES)}.`,
       action: "Divida o pacote ou envie uma versão menor.",
+    });
+  }
+
+  // Pacote web tem teto próprio, e menor: ele é baixado a cada partida e aberto
+  // no servidor na confirmação (`MAX_WEB_BUILD_BYTES`).
+  if (platform === "web" && sizeBytes > MAX_WEB_BUILD_BYTES) {
+    throw new ValidationError({
+      message: `O pacote web tem ${formatBytesPtBr(sizeBytes)} e o limite para jogar no navegador é ${formatBytesPtBr(MAX_WEB_BUILD_BYTES)}.`,
+      action: "Publique o build otimizado, ou envie a versão de desktop na plataforma certa.",
     });
   }
 

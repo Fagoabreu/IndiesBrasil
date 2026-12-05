@@ -614,6 +614,12 @@ export default function GamePage({ initialGame, siteUrl }) {
                           // ao login e volta para cá.
                           const requiresLogin = needsLicense && !user;
                           const href = requiresLogin ? `/login?next=${encodeURIComponent(`/jogos/${slug}`)}` : `/api/v1/builds/${build.id}/download`;
+                          // O player pede licença igual ao download, mas volta
+                          // direto para o jogo depois do login — daí o `next`
+                          // próprio. `playable` só vem quando a extração do
+                          // pacote web deu certo (`models/gameBuild.js`).
+                          const playNext = `/jogos/${slug}/jogar?build=${build.id}`;
+                          const playHref = requiresLogin ? `/login?next=${encodeURIComponent(playNext)}` : playNext;
 
                           return (
                             <li key={build.id} className={styles.downloadRow}>
@@ -624,9 +630,16 @@ export default function GamePage({ initialGame, siteUrl }) {
                                   {needsLicense ? " · liberado para quem comprou" : ""}
                                 </span>
                               </div>
-                              <a className={styles.downloadButton} href={href}>
-                                {requiresLogin ? "Entrar para baixar" : "Baixar"}
-                              </a>
+                              <div className={styles.downloadActions}>
+                                {build.playable && (
+                                  <a className={styles.playButton} href={playHref}>
+                                    {requiresLogin ? "Entrar para jogar" : "Jogar no navegador"}
+                                  </a>
+                                )}
+                                <a className={styles.downloadButton} href={href}>
+                                  {requiresLogin ? "Entrar para baixar" : "Baixar"}
+                                </a>
+                              </div>
                             </li>
                           );
                         })}

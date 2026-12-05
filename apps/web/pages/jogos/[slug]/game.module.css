@@ -1557,3 +1557,37 @@
   background: var(--brand-secondary);
   border-color: var(--brand-secondary);
 }
+
+/*
+ * "Jogar no navegador" ao lado do download: contorno, não preenchimento — o
+ * arquivo continua sendo a ação principal para quem chegou com um build de
+ * desktop na mão, e o player é a alternativa.
+ */
+.downloadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.playButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 16px;
+  border: 1px solid var(--brand-primary);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.playButton:hover {
+  background: var(--brand-primary);
+  color: #fff;
+}

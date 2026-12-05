@@ -7,12 +7,24 @@ import {
   BUILD_STATUS,
   MAX_BUILD_BYTES,
   MAX_BUILDS_PER_GAME,
+  MAX_WEB_BUILD_BYTES,
   PENDING_BUILD_TTL_HOURS,
   buildStorageKey,
   isDownloadableBuild,
   validateBuildInput,
 } from "lib/gameBuilds";
+import {
+  WEB_MANIFEST_VERSION,
+  contentTypeForPlayPath,
+  isPlayableBuild,
+  planWebPackage,
+  webFileStorageKey,
+  webFilesPrefix,
+  webManifestKey,
+} from "lib/gamePlay";
+import { createPlayToken, verifyPlayToken } from "lib/playToken";
 import { STORAGE_DOWNLOAD_TTL_SECONDS, STORAGE_UPLOAD_TTL_SECONDS } from "lib/storageUrl";
+import { InvalidZipError, readZipEntry } from "lib/zipArchive";
 import game from "./game.js";
 import gameEntitlement from "./gameEntitlement.js";
 
@@ -34,6 +46,10 @@ import gameEntitlement from "./gameEntitlement.js";
  *     (takedown) sai da lista pública e o download responde 404, para todo
  *     mundo — inclusive para quem tem licença. O objeto continua no bucket: o
  *     bloqueio é reversível e é ele que registra o motivo.
+ *  5. **o pacote `web` é servido arquivo por arquivo**: na confirmação o zip é
+ *     aberto e distribuído em objetos (`lib/gamePlay.js`), e o player só serve o
+ *     que está no manifesto. O bloqueio é reconferido **a cada arquivo**, porque
+ *     o token do `iframe` vale duas horas e um takedown não pode esperar.
  *
  * A `storage_key` não sai em nenhuma resposta pública: quem tem a chave e a
  * credencial do bucket fura a licença. O JSON expõe id, plataforma, nome,
@@ -83,6 +99,11 @@ function toPublic(row) {
     // Só quem administra o jogo vê uma linha bloqueada — e precisa ver, senão o
     // arquivo simplesmente desaparece do painel sem explicação.
     blocked: Boolean(row.blocked),
+    // "Dá para jogar no navegador?" é derivado de `entry_path`, que só existe
+    // depois de a extração do pacote web ter dado certo. A página usa isto para
+    // decidir se mostra o botão "Jogar" — e não o caminho da entrada, que não
+    // interessa a ninguém fora do servidor.
+    playable: isPlayableBuild(row),
     downloads_count: Number(row.downloads_count) || 0,
     ready_at: row.ready_at,
     created_at: row.created_at,
@@ -122,6 +143,121 @@ async function assertCanManage(build, userId) {
       action: "Peça a um administrador do estúdio para publicar ou remover o arquivo.",
     });
   }
+}
+
+/**
+ * Lê um stream do storage inteiro para a memória.
+ *
+ * Só o pacote web precisa disso: abrir o zip exige o arquivo completo, porque o
+ * diretório central pode estar em qualquer posição. O teto do pacote
+ * (`MAX_WEB_BUILD_BYTES`, 100 MB) é o que mantém essa leitura previsível.
+ */
+async function streamToBuffer(stream) {
+  const chunks = [];
+
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks);
+}
+
+/** Quanto tempo o manifesto do pacote web fica em memória. */
+const MANIFEST_CACHE_TTL_MS = 60 * 1000;
+
+const manifestCache = new Map();
+
+/**
+ * Manifesto do pacote web: qual arquivo é a entrada e qual objeto serve cada um.
+ *
+ * Toda requisição do player precisaria dele para saber o que servir, e um jogo
+ * carrega dezenas de arquivos. O cache de um minuto troca "uma ida ao bucket por
+ * arquivo" por uma por minuto — curto o bastante para nada ficar velho no uso
+ * normal, e `removeBuild` apaga a entrada na mão quando o arquivo sai do ar.
+ */
+async function loadWebManifest(build) {
+  const cached = manifestCache.get(build.id);
+
+  if (cached && cached.expiresAt > Date.now()) return cached.manifest;
+
+  const prefix = webFilesPrefix({ gameId: build.game_id, buildId: build.id });
+  const object = await storage.getObject(webManifestKey(prefix));
+
+  if (!object) {
+    throw new NotFoundError({
+      message: "O pacote deste jogo não está mais disponível.",
+      action: "Se você é do estúdio, publique o arquivo de novo.",
+    });
+  }
+
+  const manifest = JSON.parse((await streamToBuffer(object.stream)).toString("utf8"));
+
+  manifestCache.set(build.id, { manifest, expiresAt: Date.now() + MANIFEST_CACHE_TTL_MS });
+
+  return manifest;
+}
+
+/**
+ * Abre o zip do pacote web e grava um objeto por arquivo do jogo.
+ *
+ * Roda na confirmação do envio, e não no primeiro acesso: extrair no clique
+ * faria a primeira pessoa a abrir o jogo esperar a extração inteira, e um pacote
+ * quebrado só apareceria dias depois de publicado. Aqui o estúdio ainda está na
+ * tela e vê o erro.
+ *
+ * O manifesto é gravado **por último**: ele é o que o player lê para saber o que
+ * existe, e um manifesto apontando para arquivos que não chegaram ao bucket
+ * seria pior do que não ter pacote nenhum.
+ */
+async function extractWebPackage(build) {
+  const object = await storage.getObject(build.storage_key);
+
+  if (!object) {
+    throw new ValidationError({
+      message: "O arquivo ainda não chegou ao storage.",
+      action: "Envie o pacote de novo e confirme o envio.",
+    });
+  }
+
+  const archive = await streamToBuffer(object.stream);
+  // As recusas de formato, layout e tamanho acontecem **antes** da primeira
+  // escrita: pacote errado não pode deixar objetos no bucket.
+  const plan = planWebPackage(archive);
+  const prefix = webFilesPrefix({ gameId: build.game_id, buildId: build.id });
+  const files = [];
+
+  try {
+    for (const [index, file] of plan.files.entries()) {
+      const data = readZipEntry(archive, file.entry);
+      const key = webFileStorageKey({ prefix, index });
+
+      await storage.putObject(key, data, { contentType: contentTypeForPlayPath(file.path) });
+
+      files.push({ path: file.path, key, size: data.length });
+    }
+
+    await storage.putObject(webManifestKey(prefix), JSON.stringify({ version: WEB_MANIFEST_VERSION, entry: plan.entry_path, files }), {
+      contentType: "application/json; charset=utf-8",
+    });
+  } catch (error) {
+    // Extração pela metade é pior que extração nenhuma: o player encontraria o
+    // manifesto e quebraria no arquivo que faltou. O prefixo é o pacote inteiro,
+    // então apagá-lo desfaz sem tocar no zip original.
+    await storage.deletePrefix(prefix).catch((cleanupError) => {
+      console.error("Falha ao limpar pacote web incompleto", cleanupError);
+    });
+
+    if (error instanceof InvalidZipError) {
+      throw new ValidationError({
+        message: error.message,
+        action: "Reempacote o build em .zip e envie de novo.",
+      });
+    }
+
+    throw error;
+  }
+
+  return { entry_path: plan.entry_path, web_files_count: files.length };
 }
 
 /**
@@ -290,14 +426,37 @@ async function confirmUpload(buildId, userId) {
     });
   }
 
+  // Pacote web tem teto próprio, menor que o do instalador — e é conferido aqui
+  // também, não só no POST: o tamanho anunciado no envio não é o que chegou.
+  if (build.platform === "web" && head.size > MAX_WEB_BUILD_BYTES) {
+    await storage.deleteObject(build.storage_key).catch((error) => {
+      console.error("Falha ao remover pacote web acima do limite", error);
+    });
+
+    throw new ValidationError({
+      message: "O pacote web enviado passou do limite para jogar no navegador.",
+      action: "Envie um build otimizado — o limite do pacote web é menor que o do instalador.",
+    });
+  }
+
+  // Só o build `web` é aberto: os outros seguem como arquivo único, e é o
+  // download que entrega. Se a extração falhar, o `UPDATE` abaixo não acontece e
+  // a linha continua `pending` — o estúdio pode reenviar sem lixo no bucket.
+  const webPackage = build.platform === "web" ? await extractWebPackage(build) : null;
+
   const updated = await database.query({
     text: `
       UPDATE game_builds
-      SET status = $2, size_bytes = $3, ready_at = now(), updated_at = now()
+      SET status = $2,
+          size_bytes = $3,
+          ready_at = now(),
+          updated_at = now(),
+          entry_path = COALESCE($4, entry_path),
+          web_files_count = COALESCE($5::int, web_files_count)
       WHERE id = $1
       RETURNING *
     `,
-    values: [buildId, BUILD_STATUS.ready, head.size],
+    values: [buildId, BUILD_STATUS.ready, head.size, webPackage?.entry_path ?? null, webPackage?.web_files_count ?? null],
   });
 
   // `RETURNING *` não traz `blocked` (a coluna é derivada de outra tabela), e um
@@ -313,9 +472,15 @@ async function confirmUpload(buildId, userId) {
  * página: um link gerado quando a pessoa abriu a ficha valeria depois de a
  * licença ser revogada.
  */
-async function authorizeDownload(buildId, userId = null) {
-  const build = await findRowById(buildId);
-
+/**
+ * As recusas que valem para **qualquer** forma de servir o binário.
+ *
+ * Download e player compartilham a regra inteira — bloqueio, `ready` e licença —
+ * e separá-la aqui é o que impede o player de nascer com uma cópia que esquece a
+ * licença. Só a mensagem de "ainda não está pronto" muda, porque baixar e jogar
+ * são coisas diferentes para quem está olhando a tela.
+ */
+async function assertServable(build, userId, { notReadyMessage, notReadyAction }) {
   // Bloqueado pela moderação não desce para ninguém: nem para quem tem licença,
   // nem para o dono. A checagem vem antes da licença porque o motivo da recusa
   // é outro — o arquivo saiu do ar, não é uma questão de permissão.
@@ -329,21 +494,18 @@ async function authorizeDownload(buildId, userId = null) {
   const gameRow = await game.findById(build.game_id);
 
   if (!isDownloadableBuild(build)) {
-    throw new NotFoundError({
-      message: "Este arquivo ainda não está disponível para download.",
-      action: "Se você publicou agora, confirme o envio antes de baixar.",
-    });
+    throw new NotFoundError({ message: notReadyMessage, action: notReadyAction });
   }
 
   if (build.access === BUILD_ACCESS.entitled) {
     // Dono e admin do estúdio testam o próprio build — seria estranho o
-    // estúdio não conseguir baixar o que publicou.
+    // estúdio não conseguir baixar (ou jogar) o que publicou.
     const isOwner = await game.canEdit(gameRow, userId);
 
     if (!isOwner) {
       if (!userId) {
         throw new UnauthorizedError({
-          message: "Entre na plataforma para baixar este arquivo.",
+          message: "Entre na plataforma para abrir este arquivo.",
           action: "Faça login com a conta que comprou o jogo.",
         });
       }
@@ -356,6 +518,17 @@ async function authorizeDownload(buildId, userId = null) {
       }
     }
   }
+
+  return gameRow;
+}
+
+async function authorizeDownload(buildId, userId = null) {
+  const build = await findRowById(buildId);
+
+  await assertServable(build, userId, {
+    notReadyMessage: "Este arquivo ainda não está disponível para download.",
+    notReadyAction: "Se você publicou agora, confirme o envio antes de baixar.",
+  });
 
   await database.query({
     text: `UPDATE game_builds SET downloads_count = downloads_count + 1 WHERE id = $1`,
@@ -372,6 +545,112 @@ async function authorizeDownload(buildId, userId = null) {
   };
 }
 
+/** URL de um arquivo do pacote. O token fica no caminho para o relativo herdá-lo. */
+function playUrl({ buildId, token, path }) {
+  const encoded = String(path || "")
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+
+  return `/api/v1/builds/${buildId}/play/${token}${encoded ? `/${encoded}` : ""}`;
+}
+
+/**
+ * Autoriza jogar no navegador e devolve o endereço do `iframe`.
+ *
+ * A checagem é a mesma do download (`assertServable`): bloqueio, `ready` e
+ * licença. O que muda é a saída — não uma URL pré-assinada do bucket, mas o
+ * endereço do player com o token no caminho (`lib/playToken.js`), porque o
+ * `iframe` roda com origem opaca e cada arquivo do jogo é pedido sem cookie.
+ */
+async function authorizePlay(buildId, userId = null) {
+  const build = await findRowById(buildId);
+
+  await assertServable(build, userId, {
+    notReadyMessage: "Este jogo ainda não está pronto para jogar no navegador.",
+    notReadyAction: "Se você publicou agora, confirme o envio para publicar o pacote.",
+  });
+
+  // `entry_path` só existe depois de a extração dar certo: um build `web`
+  // publicado antes do player (ou cujo zip não tinha `index.html`) é baixável e
+  // não jogável — e o botão não deve aparecer para ele.
+  if (!isPlayableBuild(build)) {
+    throw new NotFoundError({
+      message: "Este arquivo não roda no navegador.",
+      action: "Baixe o arquivo e jogue no computador.",
+    });
+  }
+
+  const { token, expires_at } = createPlayToken(build.id);
+
+  return {
+    build_id: build.id,
+    game_slug: build.game_slug,
+    game_name: build.game_name,
+    entry_path: build.entry_path,
+    url: playUrl({ buildId: build.id, token, path: build.entry_path }),
+    expires_at,
+  };
+}
+
+/**
+ * Stream de um arquivo do pacote web.
+ *
+ * O token prova que alguém pediu autorização para **esta** build, e o caminho só
+ * é servido se estiver no manifesto — é por isso que `../` não é um caso a
+ * tratar aqui: caminho fora do manifesto simplesmente não existe.
+ *
+ * O bloqueio é conferido de novo a cada arquivo. São duas horas de token e um
+ * takedown não pode esperar o bilhete expirar: "autorizado quando abriu" e
+ * "autorizado agora" são coisas diferentes quando o conteúdo está no ar.
+ */
+async function resolvePlayFile({ buildId, token, path }) {
+  if (!verifyPlayToken({ buildId, token })) {
+    throw new NotFoundError({
+      message: "Endereço do jogo inválido ou expirado.",
+      action: 'Abra o jogo pelo botão "Jogar no navegador" na página dele.',
+    });
+  }
+
+  const build = await findRowById(buildId);
+
+  if (build.blocked || !isPlayableBuild(build)) {
+    throw new NotFoundError({
+      message: "Este jogo não está mais disponível para jogar no navegador.",
+      action: "Volte à página do jogo para ver as opções de download.",
+    });
+  }
+
+  const manifest = await loadWebManifest(build);
+  // Caminho vazio acontece quando alguém encurta a URL tirando o `index.html`:
+  // entregar a entrada é mais útil do que um 404 em quem chegou perto.
+  const requested = path || manifest.entry;
+  const file = (manifest.files || []).find((item) => item.path === requested);
+
+  if (!file) {
+    throw new NotFoundError({
+      message: "Este arquivo não faz parte do jogo.",
+      action: "Recarregue a página do jogo e abra o player de novo.",
+    });
+  }
+
+  const object = await storage.getObject(file.key);
+
+  if (!object) {
+    throw new NotFoundError({
+      message: "Um arquivo do jogo não está disponível.",
+      action: "Se você é do estúdio, publique o build de novo.",
+    });
+  }
+
+  return {
+    stream: object.stream,
+    size: object.size,
+    path: file.path,
+    content_type: contentTypeForPlayPath(file.path),
+  };
+}
+
 /** Remove o arquivo do bucket e a linha do banco. */
 async function removeBuild(buildId, userId) {
   const build = await findRowById(buildId);
@@ -384,6 +663,19 @@ async function removeBuild(buildId, userId) {
     // Objeto ausente não pode travar a remoção do registro: a linha sem objeto
     // é pior (o download daria erro de storage) do que o objeto sem linha.
     console.error("Falha ao remover build do storage", error);
+  }
+
+  // O pacote web vive em objetos próprios, ao lado do zip: apagar só a
+  // `storage_key` deixaria arquivos de um jogo que não existe mais no bucket —
+  // e o cache do manifesto servindo um pacote fantasma.
+  if (build.platform === "web") {
+    try {
+      await storage.deletePrefix(webFilesPrefix({ gameId: build.game_id, buildId: build.id }));
+    } catch (error) {
+      console.error("Falha ao remover pacote web do storage", error);
+    }
+
+    manifestCache.delete(build.id);
   }
 
   // `target_id` de denúncia e de bloqueio é texto e não tem FK (mesmo caso de
@@ -409,6 +701,8 @@ const gameBuild = {
   requestUpload,
   confirmUpload,
   authorizeDownload,
+  authorizePlay,
+  resolvePlayFile,
   removeBuild,
 };
 

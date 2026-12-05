@@ -101,16 +101,36 @@ export function requestDownload(buildId, token) {
 }
 
 /**
+ * Pede o endereço do player — exatamente a chamada que a página faz.
+ *
+ * Responde JSON com a URL do `iframe` (token no caminho), e não um redirect: o
+ * player precisa do endereço para montar o `src`, não para navegar.
+ */
+export function requestPlay(buildId, token) {
+  return fetch(`${origin}/api/v1/builds/${buildId}/play`, {
+    headers: token ? authHeaders(token) : {},
+  });
+}
+
+/** Busca um arquivo do pacote web pelo endereço devolvido por `requestPlay`. */
+export function requestPlayFile(urlOrPath) {
+  const url = urlOrPath.startsWith("http") ? urlOrPath : `${origin}${urlOrPath}`;
+
+  return fetch(url);
+}
+
+/**
  * Publica e confirma um arquivo, devolvendo a build já `ready`.
  *
  * Falhar aqui é erro de teste, não asserção: as três chamadas precisam dar
- * certo antes de o caso em si começar.
+ * certo antes de o caso em si começar. `bytes` existe para o pacote web, que
+ * precisa ser um zip de verdade — o build de desktop pode ser qualquer conteúdo.
  */
-export async function publishReadyBuild(slug, token, input = {}) {
+export async function publishReadyBuild(slug, token, input = {}, bytes = BUILD_BYTES) {
   const created = await postBuild(slug, token, {
     platform: "windows",
     file_name: "Jogo.zip",
-    size_bytes: BUILD_BYTES.length,
+    size_bytes: bytes.length,
     ...input,
   });
 
@@ -119,7 +139,7 @@ export async function publishReadyBuild(slug, token, input = {}) {
   }
 
   const { build, upload } = await created.json();
-  const put = await putBuild(upload.url);
+  const put = await putBuild(upload.url, bytes);
 
   if (put.status !== 200) {
     throw new Error(`PUT assinado falhou: ${put.status} ${await put.text()}`);
