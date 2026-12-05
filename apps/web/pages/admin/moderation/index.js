@@ -15,12 +15,13 @@ const TARGET_LABELS = {
   book: "Livro/Quadrinho",
   asset: "Asset",
   conversation: "Conversa",
+  game_build: "Arquivo de jogo",
 };
 
 // Mesma lista de MODERATION_TARGET_TYPES (models/moderation.js). A denúncia de
 // uma conversa chega aqui por `?target_type=conversation`; sem o tipo nesta
 // lista o formulário cairia em "post" e bloquearia o alvo errado.
-const TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation"];
+const TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation", "game_build"];
 
 const REASONS = [
   "violacao_termos",

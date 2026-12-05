@@ -1,16 +1,36 @@
 import orchestrator from "tests/orchestrator";
 import TEST_CREDENTIALS from "tests/helpers/testCredentials.js";
 import { createActivatedUserWithSession } from "tests/helpers/storeTestUtils";
-import { BUILD_BYTES, confirmBuild, createOwnedGame, deleteBuild, listBuilds, postBuild, putBuild } from "tests/helpers/buildTestUtils";
+import { createAdminUser } from "tests/helpers/testUtils";
+import {
+  BUILD_BYTES,
+  blockTarget,
+  confirmBuild,
+  createOwnedGame,
+  deleteBuild,
+  listBlocks,
+  listBuilds,
+  listReports,
+  postBuild,
+  publishReadyBuild,
+  putBuild,
+  reportTarget,
+  requestDownload,
+  revokeBlock,
+} from "tests/helpers/buildTestUtils";
 
 /**
- * Publicação de arquivo de jogo (passo 1 e 2).
+ * Publicação de arquivo de jogo (passo 1 e 2) e moderação do binário.
  *
  * O teste roda com o driver **local** de storage (`infra/storage/local.js`), que
  * segue o mesmo contrato do R2: `POST` cria a linha `pending` e devolve a URL
  * pré-assinada, o arquivo vai por `PUT` direto nela, e a confirmação chama
  * `headObject` antes de liberar o download. Sem mock de S3 — o que se quer
  * provar é justamente que `pending` sem objeto **não** vira download.
+ *
+ * O último bloco cobre o takedown: um `game_build` bloqueado pela moderação
+ * some da lista pública e o download vira 404 — inclusive para o estúdio dono,
+ * porque o arquivo saiu do ar e isso não é questão de permissão.
  */
 
 beforeAll(async () => {
@@ -186,5 +206,100 @@ describe("Publicação de arquivo de jogo", () => {
     expect((await second.json()).size_bytes).toBe(BUILD_BYTES.length);
 
     await deleteBuild(ownerGame.slug, build.id, owner.sessionToken);
+  });
+});
+
+describe("Arquivo de jogo bloqueado pela moderação", () => {
+  let owner;
+  let admin;
+  let reporter;
+  let moderatedGame;
+  let suspectBuild;
+
+  beforeAll(async () => {
+    owner = await createActivatedUserWithSession({
+      username: "DonoDoBuildModerado",
+      email: "dono.build.moderado@teste.dev",
+      password: TEST_CREDENTIALS.userDefault,
+      cpf: 78123456704,
+    });
+
+    reporter = await createActivatedUserWithSession({
+      username: "DenuncianteDeBuild",
+      email: "denunciante.build@teste.dev",
+      password: TEST_CREDENTIALS.userDefault,
+      cpf: 78123456705,
+    });
+
+    admin = await createAdminUser({
+      username: "AdminDeBuild",
+      email: "admin.build@teste.dev",
+      password: TEST_CREDENTIALS.userDefault,
+      cpf: 78123456706,
+    });
+
+    moderatedGame = await createOwnedGame(owner.user.id, "Jogo Moderado");
+
+    suspectBuild = await publishReadyBuild(moderatedGame.slug, owner.sessionToken, { file_name: "Suspeito.zip" });
+  });
+
+  test("Bloqueio tira o arquivo da lista pública sem escondê-lo do estúdio", async () => {
+    // Antes do bloqueio o arquivo é servido normalmente (302 para o storage).
+    expect((await requestDownload(suspectBuild.id)).status).toBe(302);
+
+    const blocked = await blockTarget("game_build", suspectBuild.id, admin.sessionToken);
+
+    expect(blocked.status).toBe(201);
+
+    // Para o visitante o arquivo deixa de existir — não é "indisponível", é fora
+    // do ar, e a lista nem o menciona.
+    expect((await (await listBuilds(moderatedGame.slug)).json()).builds).toHaveLength(0);
+
+    // Para o estúdio ele continua na lista, marcado: sumir do painel faria o
+    // dono achar que perdeu o arquivo em vez de saber que houve takedown.
+    const own = await (await listBuilds(moderatedGame.slug, owner.sessionToken)).json();
+
+    expect(own.can_manage).toBe(true);
+    expect(own.builds).toHaveLength(1);
+    expect(own.builds[0].blocked).toBe(true);
+  });
+
+  test("Download de arquivo bloqueado é 404 até para quem administra o jogo", async () => {
+    const anonymous = await requestDownload(suspectBuild.id);
+
+    expect(anonymous.status).toBe(404);
+    expect((await anonymous.json()).message).toMatch(/retirado do ar/);
+
+    // Ser dono não reabre o arquivo: o bloqueio é do conteúdo, não da permissão.
+    expect((await requestDownload(suspectBuild.id, owner.sessionToken)).status).toBe(404);
+  });
+
+  test("Revogar o bloqueio devolve o arquivo à lista e ao download", async () => {
+    const blocks = await (await listBlocks("game_build", admin.sessionToken)).json();
+    const active = blocks.find((item) => item.target_id === suspectBuild.id);
+
+    expect(active).toBeDefined();
+
+    expect((await revokeBlock(active.id, admin.sessionToken)).status).toBe(200);
+
+    expect((await (await listBuilds(moderatedGame.slug)).json()).builds).toHaveLength(1);
+    expect((await requestDownload(suspectBuild.id)).status).toBe(302);
+  });
+
+  test("Denúncia de arquivo entra na fila e some junto com o arquivo", async () => {
+    // Denúncia é o caminho que leva um binário até a moderação.
+    expect((await reportTarget("game_build", suspectBuild.id, reporter.sessionToken)).status).toBe(201);
+
+    expect((await blockTarget("game_build", suspectBuild.id, admin.sessionToken)).status).toBe(201);
+
+    // Remoção definitiva pelo estúdio: sem limpeza, denúncia e bloqueio ficariam
+    // apontando para um arquivo que não existe mais e poluindo o painel.
+    expect((await deleteBuild(moderatedGame.slug, suspectBuild.id, owner.sessionToken)).status).toBe(200);
+
+    const blocks = await (await listBlocks("game_build", admin.sessionToken)).json();
+    const reports = await (await listReports("game_build", admin.sessionToken)).json();
+
+    expect(blocks.filter((item) => item.target_id === suspectBuild.id)).toHaveLength(0);
+    expect(reports.filter((item) => item.target_id === suspectBuild.id)).toHaveLength(0);
   });
 });

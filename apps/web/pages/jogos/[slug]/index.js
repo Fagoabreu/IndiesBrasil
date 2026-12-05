@@ -291,9 +291,10 @@ export default function GamePage({ initialGame, siteUrl }) {
 
   const { viewer } = gameData;
 
-  // Só `ready` vira botão: `pending` é envio ainda no navegador (o dono vê a
-  // linha na lista da própria página, mas ela não é download).
-  const downloadBuilds = builds.filter((build) => build.status === BUILD_STATUS.ready);
+  // Só `ready` **e não bloqueado** vira botão: `pending` é envio ainda no
+  // navegador e um arquivo retirado do ar pela moderação responderia 404 — o
+  // estúdio o vê no editor de arquivos, não como download na página pública.
+  const downloadBuilds = builds.filter((build) => build.status === BUILD_STATUS.ready && !build.blocked);
 
   const coverImage = gameData.banner_url || gameData.cover_url;
   const canonicalUrl = `${siteUrl}/jogos/${slug}`;

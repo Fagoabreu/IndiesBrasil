@@ -55,6 +55,44 @@ export function listBuilds(slug, token) {
   return fetch(`${origin}/api/v1/games/${slug}/builds`, { headers: jsonHeaders(token) });
 }
 
+/**
+ * Bloqueia um alvo pela moderação (rota de admin).
+ *
+ * O alvo `game_build` não tem tela própria de moderação: quem modera um arquivo
+ * chega por aqui (ou pela denúncia dele), e é o mesmo endpoint que qualquer
+ * outro tipo usa.
+ */
+export function blockTarget(targetType, targetId, token, { reason = "violacao_termos", justification = "Arquivo bloqueado no teste" } = {}) {
+  return fetch(`${origin}/api/v1/moderation`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ target_type: targetType, target_id: targetId, reason, justification }),
+  });
+}
+
+export function revokeBlock(blockId, token) {
+  return fetch(`${origin}/api/v1/moderation/${blockId}`, {
+    method: "DELETE",
+    headers: authHeaders(token),
+  });
+}
+
+export function listBlocks(targetType, token) {
+  return fetch(`${origin}/api/v1/moderation?target_type=${targetType}`, { headers: jsonHeaders(token) });
+}
+
+export function reportTarget(targetType, targetId, token, { reason = "conteudo_improprio_menores" } = {}) {
+  return fetch(`${origin}/api/v1/reports`, {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ target_type: targetType, target_id: targetId, reason, justification: "Denúncia de teste" }),
+  });
+}
+
+export function listReports(targetType, token) {
+  return fetch(`${origin}/api/v1/reports?target_type=${targetType}`, { headers: jsonHeaders(token) });
+}
+
 export function requestDownload(buildId, token) {
   return fetch(`${origin}/api/v1/builds/${buildId}/download`, {
     headers: token ? authHeaders(token) : {},

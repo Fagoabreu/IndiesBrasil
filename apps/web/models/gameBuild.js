@@ -21,7 +21,7 @@ import gameEntitlement from "./gameEntitlement.js";
  *
  * O binário **não passa por aqui** — ele vai do navegador direto para o bucket
  * por URL pré-assinada (`infra/storage`). Este model cuida do que o banco
- * precisa saber e das três checagens que nenhuma rota pode pular:
+ * precisa saber e das quatro checagens que nenhuma rota pode pular:
  *
  *  1. **quem publica administra o jogo** (`game.canEdit`, a mesma regra de
  *     inscrever numa jam): a feature `create:game_build` só prova "membro
@@ -29,15 +29,43 @@ import gameEntitlement from "./gameEntitlement.js";
  *  2. **`pending` não é download**: a linha só vira `ready` depois que
  *     `headObject` confirma o objeto e o tamanho real;
  *  3. **`entitled` exige licença**: `game_entitlements`, nunca o preço do
- *     produto na loja.
+ *     produto na loja;
+ *  4. **bloqueado pela moderação não é servido**: um `game_build` bloqueado
+ *     (takedown) sai da lista pública e o download responde 404, para todo
+ *     mundo — inclusive para quem tem licença. O objeto continua no bucket: o
+ *     bloqueio é reversível e é ele que registra o motivo.
  *
  * A `storage_key` não sai em nenhuma resposta pública: quem tem a chave e a
  * credencial do bucket fura a licença. O JSON expõe id, plataforma, nome,
  * tamanho e contagem — o endereço é gerado no clique, com validade curta.
  */
 
+/**
+ * Um arquivo bloqueado pela moderação (`moderation_actions` com
+ * `target_type = 'game_build'`) para de ser servido: sai da lista pública e o
+ * download responde 404. O objeto continua no bucket — apagar é decisão
+ * separada, e o bloqueio precisa ser reversível para um recurso fazer sentido.
+ *
+ * O filtro fica em SQL, e não em JavaScript, porque a lista do jogo não é o
+ * único lugar que um dia vai perguntar "este arquivo pode ser servido?": quem
+ * montar um sitemap, uma contagem ou um feed reaproveita esta consulta e herda
+ * a regra, em vez de esquecê-la.
+ */
+const NOT_BLOCKED = `
+  NOT EXISTS (
+    SELECT 1
+    FROM moderation_actions ma
+    WHERE ma.revoked_at IS NULL
+      AND (ma.expires_at IS NULL OR ma.expires_at > now())
+      AND ma.target_type = 'game_build'
+      AND ma.target_id = b.id::text
+  )
+`;
+
+// `blocked` é o complemento de NOT_BLOCKED: o predicado existe para ser usado em
+// `WHERE` ("esta linha pode ser servida?"), e a coluna derivada é o inverso dele.
 const SELECT_BUILD = `
-  SELECT b.*, g.slug AS game_slug, g.name AS game_name
+  SELECT b.*, g.slug AS game_slug, g.name AS game_name, NOT (${NOT_BLOCKED}) AS blocked
   FROM game_builds b
   JOIN games g ON g.id = b.game_id
 `;
@@ -52,6 +80,9 @@ function toPublic(row) {
     size_bytes: Number(row.size_bytes),
     access: row.access,
     status: row.status,
+    // Só quem administra o jogo vê uma linha bloqueada — e precisa ver, senão o
+    // arquivo simplesmente desaparece do painel sem explicação.
+    blocked: Boolean(row.blocked),
     downloads_count: Number(row.downloads_count) || 0,
     ready_at: row.ready_at,
     created_at: row.created_at,
@@ -100,15 +131,20 @@ async function assertCanManage(build, userId) {
  * ninguém baixa e que continua sendo cobrado por GB/mês. Limpar aqui — na
  * próxima tentativa do mesmo jogo — evita cron; o custo é o lixo viver no
  * máximo `PENDING_BUILD_TTL_HOURS`.
+ *
+ * Linha bloqueada pela moderação não é lixo: o envio não foi confirmado, mas o
+ * bloqueio é registro de uma decisão e apagá-lo aqui faria a ação sumir do
+ * painel sozinha, dias depois, sem ninguém ter revogado nada.
  */
 async function pruneStalePending(gameId) {
   const result = await database.query({
     text: `
-      DELETE FROM game_builds
-      WHERE game_id = $1
-        AND status = 'pending'
-        AND created_at < now() - ($2::int * interval '1 hour')
-      RETURNING id, storage_key
+      DELETE FROM game_builds b
+      WHERE b.game_id = $1
+        AND b.status = 'pending'
+        AND b.created_at < now() - ($2::int * interval '1 hour')
+        AND ${NOT_BLOCKED}
+      RETURNING b.id, b.storage_key
     `,
     values: [gameId, PENDING_BUILD_TTL_HOURS],
   });
@@ -138,9 +174,11 @@ async function countBuilds(gameId) {
 /**
  * Arquivos de um jogo, pelo slug.
  *
- * Visitante vê só `ready`. Quem administra vê também os `pending` — é o que
- * permite a tela mostrar "enviando…" em vez de fingir que o arquivo sumiu
- * enquanto o PUT está em curso.
+ * Visitante vê só `ready` **e não bloqueado**. Quem administra vê também os
+ * `pending` e os bloqueados, com `blocked: true` — é o que permite a tela
+ * mostrar "enviando…" em vez de fingir que o arquivo sumiu enquanto o PUT está
+ * em curso, e mostrar "retirado do ar" em vez de deixar o estúdio achando que
+ * perdeu o arquivo.
  */
 async function findByGame(slug, { userId = null } = {}) {
   const gameRow = await game.findBySlug(slug);
@@ -150,7 +188,7 @@ async function findByGame(slug, { userId = null } = {}) {
     text: `
       ${SELECT_BUILD}
       WHERE b.game_id = $1
-        AND (b.status = $2 OR $3::boolean)
+        AND ($3::boolean OR (b.status = $2 AND ${NOT_BLOCKED}))
       ORDER BY b.created_at DESC
     `,
     values: [gameRow.id, BUILD_STATUS.ready, canManage],
@@ -262,7 +300,10 @@ async function confirmUpload(buildId, userId) {
     values: [buildId, BUILD_STATUS.ready, head.size],
   });
 
-  return toPublic({ ...updated.rows[0], game_slug: build.game_slug });
+  // `RETURNING *` não traz `blocked` (a coluna é derivada de outra tabela), e um
+  // envio confirmado depois de já ter sido bloqueado devolveria `blocked: false`
+  // — divergindo da lista que a tela recarrega logo em seguida.
+  return toPublic({ ...updated.rows[0], game_slug: build.game_slug, blocked: build.blocked });
 }
 
 /**
@@ -274,6 +315,17 @@ async function confirmUpload(buildId, userId) {
  */
 async function authorizeDownload(buildId, userId = null) {
   const build = await findRowById(buildId);
+
+  // Bloqueado pela moderação não desce para ninguém: nem para quem tem licença,
+  // nem para o dono. A checagem vem antes da licença porque o motivo da recusa
+  // é outro — o arquivo saiu do ar, não é uma questão de permissão.
+  if (build.blocked) {
+    throw new NotFoundError({
+      message: "Este arquivo foi retirado do ar pela moderação.",
+      action: "Se você é do estúdio, confira o motivo na área de moderação e publique um pacote novo.",
+    });
+  }
+
   const gameRow = await game.findById(build.game_id);
 
   if (!isDownloadableBuild(build)) {
@@ -333,6 +385,18 @@ async function removeBuild(buildId, userId) {
     // é pior (o download daria erro de storage) do que o objeto sem linha.
     console.error("Falha ao remover build do storage", error);
   }
+
+  // `target_id` de denúncia e de bloqueio é texto e não tem FK (mesmo caso de
+  // `asset.deleteAsset`): sem esta limpeza, a moderação ficaria apontando para
+  // um arquivo que não existe mais. O contexto do takedown que importa para
+  // registro legal é o `moderation_actions` do alvo enquanto ele existe — por
+  // isso a remoção definitiva é o último passo, depois de o bloqueio ter feito
+  // o arquivo parar de ser servido.
+  await database.query({ text: `DELETE FROM reports WHERE target_type = 'game_build' AND target_id = $1::text`, values: [buildId] });
+  await database.query({
+    text: `DELETE FROM moderation_actions WHERE target_type = 'game_build' AND target_id = $1::text`,
+    values: [buildId],
+  });
 
   await database.query({ text: `DELETE FROM game_builds WHERE id = $1`, values: [buildId] });
 

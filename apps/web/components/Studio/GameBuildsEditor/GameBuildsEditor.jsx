@@ -283,10 +283,14 @@ export default function GameBuildsEditor({ gameSlug }) {
                         {BUILD_ACCESS_LABELS[build.access] || build.access}
                       </span>
                       {build.status === BUILD_STATUS.pending && <span className={styles.tagPending}>Aguardando confirmação</span>}
+                      {/* Bloqueado pela moderação: a linha continua na lista de
+                          quem administra o jogo, com o motivo explícito, mas o
+                          arquivo não é servido para ninguém. */}
+                      {build.blocked && <span className={styles.tagBlocked}>Retirado do ar</span>}
                     </div>
 
                     <div className={styles.itemActions}>
-                      {build.status === BUILD_STATUS.ready && (
+                      {build.status === BUILD_STATUS.ready && !build.blocked && (
                         <a
                           className={styles.btnSecondarySmall}
                           href={`/api/v1/builds/${build.id}/download`}

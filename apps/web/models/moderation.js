@@ -9,10 +9,18 @@ import sanitizeHtml from "lib/sanitize.js";
 // Alvos que podem sofrer ação de moderação (bloqueio).
 // `conversation` bloqueada = conversa congelada: os dois lados continuam lendo o
 // histórico (a denúncia precisa dele para ser julgada), mas ninguém escreve mais.
-export const MODERATION_TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation"];
+//
+// `game_build` é o único alvo de moderação que **interrompe a distribuição de um
+// binário**: o arquivo some da lista do jogo e o download responde 404, sem
+// apagar o objeto do bucket (`models/gameBuild.js`). O tipo é próprio, e não um
+// bloqueio no `game`, porque bloquear o jogo inteiro por causa de um arquivo
+// derrubaria a página de um estúdio que talvez tenha um único pacote
+// problemático — e o bloqueio do jogo continua existindo para o caso de o
+// problema ser a obra, não o arquivo.
+export const MODERATION_TARGET_TYPES = ["post", "user", "studio", "game", "boardgame", "book", "asset", "conversation", "game_build"];
 
 // Alvos que podem ser denunciados pelos usuários.
-export const REPORT_TARGET_TYPES = ["post", "studio", "game", "boardgame", "book", "asset", "conversation"];
+export const REPORT_TARGET_TYPES = ["post", "studio", "game", "boardgame", "book", "asset", "conversation", "game_build"];
 
 // Categorias de justificativa para bloqueio (fixas — evita texto livre não padronizado).
 export const MODERATION_REASONS = [
@@ -57,6 +65,7 @@ const TARGET_TABLES = {
   book: "books",
   asset: "assets",
   conversation: "conversations",
+  game_build: "game_builds",
 };
 
 /* =========================================================

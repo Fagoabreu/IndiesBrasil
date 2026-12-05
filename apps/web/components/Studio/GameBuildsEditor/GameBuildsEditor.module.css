@@ -105,7 +105,8 @@
 
 .tagFree,
 .tagPaid,
-.tagPending {
+.tagPending,
+.tagBlocked {
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 10px;
@@ -130,6 +131,13 @@
 .tagPending {
   background: var(--bgColor-neutral-muted);
   color: var(--fgColor-muted);
+}
+
+/* Bloqueio da moderação é estado final até alguém revogar: vermelho. Cinza aqui
+   faria o estúdio ler o takedown como "processando". */
+.tagBlocked {
+  background: var(--bgColor-danger-muted);
+  color: var(--fgColor-danger);
 }
 
 /* ── Formulário ── */

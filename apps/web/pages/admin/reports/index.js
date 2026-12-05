@@ -14,6 +14,7 @@ const TARGET_LABELS = {
   book: "Livro/Quadrinho",
   asset: "Asset",
   conversation: "Conversa",
+  game_build: "Arquivo de jogo",
 };
 
 const REASON_LABELS = {
