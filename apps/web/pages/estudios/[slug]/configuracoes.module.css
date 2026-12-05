@@ -656,7 +656,10 @@
   color: var(--fgColor-attention, #bf8700);
 }
 
-.btnDeleteBook {
+/* Botão de exclusão (publicação e jogo): mesma pílula neutra que vira vermelha
+   no hover. Agrupado em vez de duplicado — as duas ações são o mesmo perigo. */
+.btnDeleteBook,
+.btnDeleteGame {
   padding: 4px 12px;
   border-radius: 5px;
   border: 1px solid var(--borderColor-default);
@@ -671,12 +674,14 @@
     color 0.15s;
 }
 
-.btnDeleteBook:hover:not(:disabled) {
+.btnDeleteBook:hover:not(:disabled),
+.btnDeleteGame:hover:not(:disabled) {
   border-color: var(--fgColor-danger, #cf222e);
   color: var(--fgColor-danger, #cf222e);
 }
 
-.btnDeleteBook:disabled {
+.btnDeleteBook:disabled,
+.btnDeleteGame:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1156,7 +1161,8 @@
 
   .btnEditGame,
   .btnClassify,
-  .btnDeleteBook {
+  .btnDeleteBook,
+  .btnDeleteGame {
     flex: 1 1 auto;
     min-height: 34px;
   }

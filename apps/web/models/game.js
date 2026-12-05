@@ -7,6 +7,9 @@ import notification from "./notification";
 import reputation from "./reputation";
 import gameGenre from "./gameGenre";
 import gameTag from "./gameTag";
+import storage from "infra/storage";
+import uploadFile from "@/infra/uploadFile.js";
+import { webFilesPrefix } from "lib/gamePlay";
 import { FILTER_NONE } from "lib/productFilters";
 import { NO_GENRE, splitGenreNames } from "lib/gameGenres";
 
@@ -1007,12 +1010,99 @@ async function canEdit(game, userId) {
  * Exclusão
  * ========================================================= */
 
+/**
+ * Exclui o jogo e o que ele deixa fora do banco.
+ *
+ * `DELETE FROM games` sozinho já remove os filhos por `ON DELETE CASCADE`
+ * (mídia, plataformas, tags, seguidores, avaliações, builds, licenças e
+ * inscrições em jam) e zera `store_products.game_id` (`SET NULL`). O que a
+ * cascata **não** alcança são três coisas que continuariam existindo depois do
+ * jogo — e é por isso que esta função não é uma linha só:
+ *
+ * 1. **Capa e banner.** `games.cover_image_id`/`banner_image_id` apontam para
+ *    `uploaded_images` com `ON DELETE SET NULL`: apagar o jogo desvincularia a
+ *    linha sem removê-la, e o objeto no Cloudinary seguiria sendo cobrado. É o
+ *    mesmo tratamento de `book.deleteBook`.
+ * 2. **Arquivos de build.** As linhas de `game_builds` caem pela cascata, mas o
+ *    binário e o pacote web vivem no bucket (R2/disco), fora do banco. Sem esta
+ *    limpeza, o zip e o manifesto de um jogo inexistente ficariam no bucket.
+ * 3. **Denúncias e moderação.** `target_id` é texto e não tem FK: sem apagar as
+ *    linhas de `target_type = 'game'`, a fila de moderação apontaria para um
+ *    jogo que não existe mais (mesmo caso de `gameBuild.removeBuild`).
+ *
+ * Cada passo externo é *best-effort*: um objeto já ausente no bucket não pode
+ * impedir a remoção do registro (a linha sem objeto é pior que o objeto sem
+ * linha). O `DELETE` final é o que garante que a operação é tudo-ou-nada.
+ */
 async function deleteGame(slug) {
-  const result = await database.query({
-    text: `DELETE FROM games WHERE slug = $1 RETURNING id`,
+  const gameResult = await database.query({
+    text: `SELECT id, cover_image_id, banner_image_id FROM games WHERE slug = $1`,
     values: [slug],
   });
-  if (!result.rowCount) throw new NotFoundError({ message: "Jogo não encontrado." });
+
+  if (!gameResult.rowCount) {
+    throw new NotFoundError({ message: "Jogo não encontrado." });
+  }
+
+  const { id: gameId, cover_image_id, banner_image_id } = gameResult.rows[0];
+
+  // 1. Artes de capa/banner: remove do Cloudinary e depois a linha em
+  //    `uploaded_images`. A FK é `SET NULL`, então a linha não sairia sozinha.
+  const imageIds = [cover_image_id, banner_image_id].filter(Boolean);
+  if (imageIds.length > 0) {
+    const imageResult = await database.query({
+      text: `SELECT id, public_id, resource_type FROM uploaded_images WHERE id = ANY($1)`,
+      values: [imageIds],
+    });
+
+    for (const image of imageResult.rows) {
+      try {
+        if (image.resource_type === "raw") {
+          await uploadFile.destroyPdfFile(image.public_id);
+        } else {
+          await uploadFile.destroyFile(image.public_id);
+        }
+      } catch {
+        // Objeto já ausente não pode travar a exclusão do jogo.
+      }
+    }
+
+    await database.query({ text: `DELETE FROM uploaded_images WHERE id = ANY($1)`, values: [imageIds] });
+  }
+
+  // 2. Arquivos de build: apaga o objeto do zip e, no build `web`, o pacote de
+  //    arquivos ao lado (mesmo par de `gameBuild.removeBuild`).
+  const buildsResult = await database.query({
+    text: `SELECT id, platform, storage_key FROM game_builds WHERE game_id = $1`,
+    values: [gameId],
+  });
+
+  for (const build of buildsResult.rows) {
+    try {
+      await storage.deleteObject(build.storage_key);
+    } catch (error) {
+      console.error("Falha ao remover build do storage", error);
+    }
+
+    if (build.platform === "web") {
+      try {
+        await storage.deletePrefix(webFilesPrefix({ gameId, buildId: build.id }));
+      } catch (error) {
+        console.error("Falha ao remover pacote web do storage", error);
+      }
+    }
+  }
+
+  // 3. Denúncias e ações de moderação: `target_id` é texto, sem FK.
+  await database.query({ text: `DELETE FROM reports WHERE target_type = 'game' AND target_id = $1::text`, values: [gameId] });
+  await database.query({
+    text: `DELETE FROM moderation_actions WHERE target_type = 'game' AND target_id = $1::text`,
+    values: [gameId],
+  });
+
+  // 4. A linha do jogo. Filhos saem por cascata; produtos de loja ficam com
+  //    `game_id` nulo.
+  await database.query({ text: `DELETE FROM games WHERE id = $1`, values: [gameId] });
 }
 
 const game = {

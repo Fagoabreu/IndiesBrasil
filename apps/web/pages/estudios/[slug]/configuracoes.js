@@ -27,6 +27,7 @@ import ImageUploader from "@/components/ImageTools/ImageUploader/ImageUploader";
 import ContentRatingModal from "@/components/ContentRatingModal";
 import AiUsageBadge from "@/components/AiUsageBadge";
 import AiUsageModal from "@/components/AiUsageModal";
+import ConfirmDialog from "@/components/ConfirmDialog/ConfirmDialog";
 import InviteMemberField from "@/components/Studio/InviteMemberField";
 import AssetEditor from "@/components/Studio/AssetEditor/AssetEditor";
 import StudioServicesEditor from "@/components/Studio/StudioServicesEditor/StudioServicesEditor";
@@ -270,6 +271,12 @@ export default function ConfiguracoesPage() {
   const [newGameStage, setNewGameStage] = useState("concept");
   const [creatingGame, setCreatingGame] = useState(false);
   const [gameMsg, setGameMsg] = useState({ type: null, text: "" });
+  // Exclusão de jogo: o diálogo guarda o jogo-alvo (slug + nome); o erro da
+  // própria ação fica no diálogo, e `deletingGame` bloqueia o fechamento
+  // enquanto o DELETE corre.
+  const [gameToDelete, setGameToDelete] = useState(null);
+  const [deletingGame, setDeletingGame] = useState(false);
+  const [deleteGameError, setDeleteGameError] = useState(null);
 
   // Catálogo de gêneros (árvore gênero › subgênero). Carregado uma vez: é o
   // mesmo para todos os jogos do estúdio, e o `<optgroup>` precisa dos filhos
@@ -823,6 +830,40 @@ export default function ConfiguracoesPage() {
       setBookMsg({ type: "error", text: err.message });
     } finally {
       setDeletingBookSlug(null);
+    }
+  }
+
+  /**
+   * Exclui o jogo confirmado no `ConfirmDialog`.
+   *
+   * Em caso de falha o diálogo continua aberto com a mensagem: fechá-lo com erro
+   * escondido faria a exclusão malsucedida parecer concluída. A rota já
+   * responde 204 no sucesso e remove capa, banner, arquivos e avaliações.
+   */
+  async function handleConfirmDeleteGame() {
+    if (!gameToDelete) return;
+
+    const target = gameToDelete;
+    setDeletingGame(true);
+    setDeleteGameError(null);
+    try {
+      const res = await fetch(`/api/v1/games/${target.slug}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || "Erro ao excluir jogo.");
+      }
+
+      setGameToDelete(null);
+      setGameMsg({ type: "success", text: `Jogo "${target.name}" excluído.` });
+      fetchGames();
+    } catch (err) {
+      setDeleteGameError(err.message);
+    } finally {
+      setDeletingGame(false);
     }
   }
 
@@ -2228,6 +2269,16 @@ export default function ConfiguracoesPage() {
                       >
                         Classificar IA
                       </button>
+                      <button
+                        type="button"
+                        className={styles.btnDeleteGame}
+                        onClick={() => {
+                          setDeleteGameError(null);
+                          setGameToDelete({ slug: g.slug, name: g.name });
+                        }}
+                      >
+                        Excluir
+                      </button>
                     </div>
 
                     {/* Formulário de edição expandido */}
@@ -2738,6 +2789,23 @@ export default function ConfiguracoesPage() {
             </form>
 
             {gameMsg.text && <StatusMessageComponent type={gameMsg.type} message={gameMsg.text} />}
+
+            {gameToDelete && (
+              <ConfirmDialog
+                title="Excluir jogo"
+                description={`Tem certeza de que quer excluir "${gameToDelete.name}"?`}
+                details="O jogo, as imagens de capa e banner, os arquivos enviados e as avaliações serão removidos. Esta ação não pode ser desfeita."
+                error={deleteGameError}
+                confirmLabel="Excluir"
+                danger
+                loading={deletingGame}
+                onConfirm={handleConfirmDeleteGame}
+                onClose={() => {
+                  setGameToDelete(null);
+                  setDeleteGameError(null);
+                }}
+              />
+            )}
           </section>
         )}
 
