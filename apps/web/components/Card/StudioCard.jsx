@@ -16,25 +16,26 @@ import styles from "./StudioCard.module.css";
  * o mesmo bloco de JSX em duas telas vira componente — a cópia divergiria no
  * primeiro ajuste de estilo, porque cada página é lida isoladamente.
  *
- * ## O logo é o herói, não o banner
+ * ## O banner volta como fundo, a marca continua sendo o herói
  *
- * A versão anterior abria o cartão com o banner (`studioBanner`, 968×150) e
- * pendurava um avatar de 48px sobre ele. No tamanho de um cartão de listagem o
- * banner virava uma faixa de cor sem informação — o recorte de 6,45:1 encolhido
- * em 300px de largura é uma tira de 46px —, e a única coisa que identifica um
- * estúdio (a marca) aparecia do tamanho de um ícone. Aqui a marca ocupa uma
- * placa no topo, com o logo inteiro (`object-fit: contain`, sem corte), e o
- * banner fica onde ele funciona: no herói da página do estúdio.
+ * Uma revisão anterior tirou o banner do cartão: sozinho, ele virava uma tira de
+ * cor de 6,45:1 e a marca (a única coisa que identifica o estúdio) aparecia do
+ * tamanho de um ícone. O banner fez falta — é ele que dá identidade à placa —,
+ * então voltou *atrás* do logo, e não no lugar dele: o fundo da placa é o banner
+ * (`object-fit: cover`, com um véu para o logo continuar legível) e a marca fica
+ * por cima, inteira (`contain`, sem corte).
  *
  * Como o `studioLogo` é quadrado (preset `studioLogo`, 512px), `contain` mostra
  * tanto o logotipo fechado quanto a assinatura larga sem esticar nem cortar.
+ * Sem banner enviado, a placa mantém o gradiente da marca.
  *
- * ## A linha de cima diz o que o estúdio faz
+ * ## O rótulo diz a especialidade; os chips, o resto
  *
- * É o serviço principal, não um chip: um cartão de diretório precisa responder
- * "quem é esse e para que serve" antes do nome completo. Os demais serviços
- * viram `+N` — a lista inteira é assunto da página do estúdio, e três chips
- * coloridos competiam com o nome.
+ * O rótulo acima do nome é o serviço principal — um cartão de diretório precisa
+ * responder "quem é esse e para que serve" antes do nome completo. Os **demais**
+ * serviços viram chips (até três) e o excedente vira `+N`. Por que os demais e
+ * não todos: o principal já está no rótulo, e repeti-lo num chip seria dizer a
+ * mesma coisa duas vezes no mesmo cartão.
  *
  * A ordem dos serviços vem de `lib/serviceGroups`, não do banco: `SERVICES_AGG`
  * ordena por `group_key` alfabético, então o primeiro item seria um serviço de
@@ -46,7 +47,11 @@ export default function StudioCard({ studio }) {
     (a, b) => compareServiceGroups(a.group_key, b.group_key) || String(a.name ?? "").localeCompare(String(b.name ?? ""), "pt-BR"),
   );
   const [mainService] = orderedServices;
-  const extraServices = orderedServices.length - 1;
+  // O rótulo já mostra o principal; os chips trazem os DEMAIS serviços, até
+  // três, e o excedente vira `+N`. `remainingServices` conta só o que os chips
+  // não couberam (por isso o `- 1` do principal e o `- otherServices.length`).
+  const otherServices = orderedServices.slice(1, 4);
+  const remainingServices = orderedServices.length - 1 - otherServices.length;
 
   // `pitch` é o resumo curado pelo estúdio; `description` é o texto longo, usado
   // só quando não há pitch (o clamp de 3 linhas cuida do tamanho).
@@ -65,6 +70,12 @@ export default function StudioCard({ studio }) {
          * abaixo. Descrever a imagem repetiria o nome em voz alta duas vezes.
          */}
         <div className={styles.logoPlate}>
+          {studio.banner_url && (
+            <>
+              <Image src={studio.banner_url} alt="" fill className={styles.plateBanner} sizes="(max-width: 640px) 100vw, 320px" />
+              <span className={styles.plateScrim} aria-hidden="true" />
+            </>
+          )}
           {studio.logo_url ? (
             <Image src={studio.logo_url} alt="" fill className={styles.logoImg} sizes="(max-width: 640px) 100vw, 320px" />
           ) : (
@@ -75,12 +86,7 @@ export default function StudioCard({ studio }) {
         </div>
 
         <div className={styles.cardBody}>
-          {mainService && (
-            <p className={styles.cardEyebrow}>
-              {mainService.name}
-              {extraServices > 0 && <span className={styles.eyebrowExtra}> +{extraServices}</span>}
-            </p>
-          )}
+          {mainService && <p className={styles.cardEyebrow}>{mainService.name}</p>}
 
           <h2 className={styles.studioName}>
             {studio.name}
@@ -99,6 +105,17 @@ export default function StudioCard({ studio }) {
           </h2>
 
           {summary && <p className={styles.studioPitch}>{summary}</p>}
+
+          {otherServices.length > 0 && (
+            <ul className={styles.serviceChips}>
+              {otherServices.map((service) => (
+                <li key={service.slug ?? service.name} className={cardStyles.chip}>
+                  {service.name}
+                </li>
+              ))}
+              {remainingServices > 0 && <li className={`${cardStyles.chip} ${cardStyles.chipNeutral}`}>+{remainingServices}</li>}
+            </ul>
+          )}
 
           <div className={styles.cardMeta}>
             <span className={styles.metaItem}>
@@ -141,6 +158,7 @@ StudioCard.propTypes = {
     pitch: PropTypes.string,
     description: PropTypes.string,
     logo_url: PropTypes.string,
+    banner_url: PropTypes.string,
     member_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     follower_count: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     cnpj_verified: PropTypes.bool,

@@ -13,13 +13,12 @@
 
 /* ── Placa do logo ──
  *
- * O topo do cartão, antes ocupado pelo banner (968×150), virou a placa da
- * marca. Proporção 5/3 em vez de `height` fixa: a placa mantém a mesma
- * densidade em qualquer coluna do grid (e no mobile, onde o cartão ocupa a
- * largura toda).
+ * Proporção 5/3 em vez de `height` fixa: a placa mantém a mesma densidade em
+ * qualquer coluna do grid (e no mobile, onde o cartão ocupa a largura toda).
  *
- * O fundo é o gradiente de ícone da marca (`--brand-icon-bg`, já definido nos
- * dois temas) — um pastel claro no tema claro, um roxo fundo no escuro. Não é
+ * O fundo é o **banner do estúdio** quando ele existe (`cover`, atrás da
+ * marca), e o gradiente da marca (`--brand-icon-bg`) quando não existe — um
+ * pastel claro no tema claro, um roxo fundo no escuro. O gradiente não é
  * decoração: sem ele, logo de traço escuro e logo de traço claro sumiriam na
  * superfície branca do cartão.
  */
@@ -36,15 +35,41 @@
   flex-shrink: 0;
 }
 
+/* Banner como fundo da placa. `cover` de propósito: o banner é 6,45:1 e a
+   placa é 5:3 — mostrar o banner inteiro exigiria a faixa de 46px que não
+   informava nada. Recortado ao centro, ele vira o que sempre foi: a identidade
+   de cor do estúdio atrás da marca. */
+.plateBanner {
+  object-fit: cover;
+  z-index: 0;
+}
+
+/* Véu sobre o banner para a marca continuar legível sobre qualquer arte. Mesmo
+   recurso do herói do jogo (`.bannerOverlay`), mais suave: a placa é pequena e
+   não carrega texto por cima. */
+.plateScrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.18) 0%, rgba(0, 0, 0, 0.5) 100%);
+  pointer-events: none;
+}
+
 /*
  * `contain`, nunca `cover`: logo é marca, e marca cortada é marca errada. O
  * `padding` existe porque o `fill` do `next/image` posiciona a imagem sobre a
  * placa inteira — é no padding do próprio `<img>` que o respiro é aplicado
  * (com `object-fit`, a área de pintura é a caixa de conteúdo).
+ *
+ * `z-index: 2` põe a marca acima do banner e do véu; a sombra dá separação
+ * mínima, porque a marca pode ser clara ou escura e o véu sozinho não resolve
+ * os dois casos.
  */
 .logoImg {
   object-fit: contain;
   padding: var(--space-6);
+  z-index: 2;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
   transition: transform var(--duration-slow) var(--ease-out);
 }
 
@@ -54,8 +79,11 @@
   transform: scale(1.03);
 }
 
-/* Sem logo enviado: as iniciais no lugar da marca, no tom da marca. */
+/* Sem logo enviado: as iniciais no lugar da marca, no tom da marca. Fica
+   acima do banner e do véu (`z-index`), como o `<img>` do logo. */
 .logoInitials {
+  position: relative;
+  z-index: 2;
   font-size: 2.25rem;
   font-weight: 900;
   letter-spacing: -0.02em;
@@ -74,9 +102,9 @@
 
 /* ── Especialidade ──
  *
- * O rótulo pequeno acima do nome — o serviço principal do estúdio. Substituiu
- * os três chips coloridos: aqui ele responde "para que serve este estúdio"
- * antes do nome, e um só rótulo não compete com o título.
+ * O rótulo pequeno acima do nome — o serviço principal do estúdio, que responde
+ * "para que serve este estúdio" antes do título. Convive com os chips abaixo do
+ * resumo: aqui fica o principal, lá os demais (sem repetir este).
  */
 .cardEyebrow {
   margin: 0;
@@ -90,12 +118,21 @@
   text-overflow: ellipsis;
 }
 
-/* `+N`: quantos outros serviços existem. Cinza e menor — é contagem, não
-   especialidade. */
-.eyebrowExtra {
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--fgColor-muted);
+/* ── Chips dos demais serviços ──
+ *
+ * Até três, mais um `+N` para o excedente. A pílula em si vem de
+ * `cardBase.module.css` (`.chip`), para o cartão de estúdio usar a mesma
+ * linguagem dos outros cards; aqui mora só a linha que organiza os chips.
+ */
+.serviceChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
 }
 
 /* Duas linhas: nome de estúdio é marca, e marca longa quebra em vez de sumir

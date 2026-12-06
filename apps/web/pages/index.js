@@ -557,7 +557,7 @@ function Home({ initialHighlights = [], recentPosts = [] }) {
         ════════════════════════════════════ */}
         <SectionReveal id="estudios" className={styles.studioSection}>
           <div className={styles.studioCard}>
-            <div className={styles.studioContent}>
+            <div>
               <p className={styles.sectionLabel}>Estúdios &amp; Negócios</p>
               <h2 className={styles.sectionTitle}>Sua vitrine para o mundo</h2>
               <p className={styles.studioDesc}>

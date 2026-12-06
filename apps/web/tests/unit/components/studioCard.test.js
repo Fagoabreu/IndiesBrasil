@@ -7,14 +7,18 @@ import StudioCard from "@/components/Card/StudioCard";
  *
  * O que estes testes fixam é o desenho que o cartão tomou, não a estética:
  *
- * 1. **O cartão abre com a marca, não com o banner.** O banner de estúdio é
- *    968×150 — no tamanho de um cartão ele virava uma tira de cor, e a marca
- *    (a única coisa que identifica o estúdio) aparecia num avatar de 48px.
- * 2. **A linha de cima diz o que o estúdio faz**, na ordem dos grupos de
- *    serviço e não na ordem que o banco devolve (`SERVICES_AGG` ordena por
- *    `group_key` alfabético, o que faria "arte-audio" vencer "desenvolvimento").
+ * 1. **O banner é o fundo da placa; a marca é a frente.** Sozinho, o banner de
+ *    968×150 virava uma tira de cor de 6,45:1 e a marca (a única coisa que
+ *    identifica o estúdio) aparecia num avatar de 48px. Agora ele fica atrás do
+ *    logo (`cover`, com véu) e a marca ocupa a placa inteira (`contain`).
+ * 2. **O rótulo diz a especialidade e os chips, o resto.** O serviço principal
+ *    vem na ordem dos grupos de serviço, não na ordem que o banco devolve
+ *    (`SERVICES_AGG` ordena por `group_key` alfabético, o que faria
+ *    "arte-audio" vencer "desenvolvimento"). Os demais serviços viram chips (até
+ *    três) e o excedente vira `+N` — sem repetir o principal, que já está no
+ *    rótulo.
  * 3. **Nada de buraco no cartão:** sem logo, sobram as iniciais; sem pitch,
- *    entra a descrição.
+ *    entra a descrição; sem banner, fica o gradiente da marca.
  */
 
 function studio(overrides = {}) {
@@ -34,12 +38,22 @@ function render(overrides) {
 }
 
 describe("components/Card/StudioCard", () => {
-  test("o cartão abre com a placa do logo, não com o banner", () => {
+  test("o banner fica atrás do logo, como fundo da placa", () => {
     const banner = "https://res.cloudinary.com/demo/banner-do-estudio.jpg";
     const html = render({ banner_url: banner, logo_url: "https://res.cloudinary.com/demo/logo.png" });
 
     expect(html).toContain('class="logoPlate"');
-    expect(html).not.toContain(banner);
+    expect(html).toContain('class="plateBanner"');
+    expect(html).toContain('class="plateScrim"');
+    // O banner é desenhado antes do logo: a marca é a frente da placa.
+    expect(html.indexOf("plateBanner")).toBeLessThan(html.indexOf("logoImg"));
+  });
+
+  test("sem banner, a placa fica só com o gradiente da marca", () => {
+    const html = render({ logo_url: "https://res.cloudinary.com/demo/logo.png" });
+
+    expect(html).not.toContain("plateBanner");
+    expect(html).not.toContain("plateScrim");
   });
 
   test("sem logo enviado, as iniciais ocupam a placa", () => {
@@ -50,7 +64,7 @@ describe("components/Card/StudioCard", () => {
     expect(html).not.toContain("<img");
   });
 
-  test("a especialidade é o serviço do primeiro grupo, não o primeiro do banco", () => {
+  test("o rótulo é o serviço do primeiro grupo, não o primeiro do banco", () => {
     // O banco devolve os serviços por `group_key` alfabético: "arte-audio" vem
     // antes de "desenvolvimento" mesmo num estúdio que só desenvolve.
     const html = render({
@@ -61,23 +75,33 @@ describe("components/Card/StudioCard", () => {
     });
 
     expect(html).toContain('<p class="cardEyebrow">Portabilidade');
-    expect(html).not.toContain("Trilha sonora");
+    // O principal não se repete num chip: o outro serviço é que vira chip.
+    expect(html).toContain('class="serviceChips"');
+    expect(html).toContain("Trilha sonora");
   });
 
-  test("os demais serviços viram uma contagem", () => {
+  test("até três chips dos demais serviços; o excedente vira +N", () => {
     const html = render({
       services: [
         { slug: "dev", name: "Desenvolvimento", group_key: "desenvolvimento" },
         { slug: "qa", name: "QA", group_key: "qualidade" },
-        { slug: "local", name: "Localização", group_key: "qualidade" },
+        { slug: "local", name: "Localizacao", group_key: "qualidade" },
+        { slug: "arte", name: "Arte 2D", group_key: "arte-audio" },
+        { slug: "audio", name: "Audio", group_key: "arte-audio" },
       ],
     });
 
-    expect(html).toContain("+2");
+    // Cinco serviços: rótulo com o principal + três chips + "+1".
+    expect(html).toContain('class="serviceChips"');
+    expect(html.match(/class="chip"/g)).toHaveLength(3);
+    expect(html).toMatch(/class="chip chipNeutral">\+1</);
   });
 
-  test("estúdio sem serviço não ganha rótulo vazio", () => {
-    expect(render()).not.toContain("cardEyebrow");
+  test("estúdio sem serviço não ganha rótulo nem chips", () => {
+    const html = render();
+
+    expect(html).not.toContain("cardEyebrow");
+    expect(html).not.toContain("serviceChips");
   });
 
   test("sem pitch, a descrição é o resumo", () => {
