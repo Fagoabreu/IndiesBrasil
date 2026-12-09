@@ -49,6 +49,10 @@ export const STATIC_ENTRIES = [
   { path: "/", changefreq: "daily", priority: "1.0" },
   { path: "/posts", changefreq: "hourly", priority: "0.9" },
   { path: "/membros", changefreq: "daily", priority: "0.8" },
+  // Listagem de game jams: página pública, sem `noindex`, e os prazos mudam
+  // (inscrições, votação) — daí `daily`. As jams em si ficam em
+  // `/game-jams/<slug>`, que é conteúdo de usuário e não rota fixa.
+  { path: "/game-jams", changefreq: "daily", priority: "0.8" },
   // Diretório de serviços prestados — é porta de entrada de quem contrata.
   { path: "/servicos", changefreq: "weekly", priority: "0.9" },
   // Explica que todo conteúdo é publicado por um estúdio — é a página de

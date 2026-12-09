@@ -530,6 +530,34 @@ function Home({ initialHighlights = [], recentPosts = [] }) {
         )}
 
         {/* ════════════════════════════════════
+            GAME JAMS — o formato de evento que a agenda abriga
+            A seção acima desaparece quando não há evento marcado; a jam tem
+            vida própria (inscrição de jogo, votação, ranking) e continua
+            existindo com a agenda vazia — por isso ganha porta própria, em vez
+            de ficar só no subtítulo da agenda. Antes, `/game-jams` não era
+            alcançável por nenhum link da home.
+        ════════════════════════════════════ */}
+        <SectionReveal className={styles.section}>
+          <header className={styles.sectionHeader}>
+            <p className={styles.sectionLabel}>Game jams</p>
+            <h2 className={styles.sectionTitle}>Prazo curto, jogo novo e votação aberta</h2>
+            <p className={styles.sectionSub}>
+              Uma jam nasce de um evento da agenda: tema, prazo para inscrever o jogo e votação da comunidade. O ranking aparece ao fim da votação e o
+              resultado é publicado no feed.
+            </p>
+          </header>
+
+          <div className={styles.jamLinks}>
+            <Link href="/game-jams" className={styles.upcomingMore}>
+              Ver as game jams →
+            </Link>
+            <Link href="/agenda/criar" className={styles.upcomingMore}>
+              Organizar uma jam →
+            </Link>
+          </div>
+        </SectionReveal>
+
+        {/* ════════════════════════════════════
             COMO FUNCIONA — só para quem ainda não tem conta: "crie seu perfil"
             não é próximo passo de quem já está dentro.
         ════════════════════════════════════ */}

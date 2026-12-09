@@ -266,6 +266,15 @@
   text-decoration: underline;
 }
 
+/* As duas portas da jam na home (listagem e criação). `.upcomingMore` já
+   carrega o espaço acima do bloco; aqui só se resolve o par lado a lado, que
+   quebra linha no celular. */
+.jamLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+
 /* ========================================
    GENERIC SECTION
 ======================================== */

@@ -82,6 +82,26 @@ describe("Páginas de game jam", () => {
     expect(html).toContain("Jam da Página");
   });
 
+  test("a home e o menu levam à listagem", async () => {
+    // A jam existia, mas só era alcançável por URL digitada: nenhum link do
+    // site apontava para `/game-jams`. Rota que responde 200 e não está ligada
+    // a nada é o mesmo fracasso silencioso dos hubs — a página funciona e
+    // ninguém chega nela.
+    //
+    // A home usa `noLayout` e não tem menu lateral, então o que se verifica ali
+    // é só o atalho da home; o item do menu é verificado numa página com layout.
+    const home = await fetchHtml("/");
+
+    expect(home.response.status).toBe(200);
+    expect(home.html).toContain(`href="/game-jams"`);
+    expect(home.html).toContain("Ver as game jams");
+
+    const catalog = await fetchHtml("/jogos");
+
+    expect(catalog.response.status).toBe(200);
+    expect(catalog.html).toContain(`href="/game-jams"`);
+  });
+
   test("a página da jam traz tema, prazos e regras no HTML", async () => {
     const { response, html } = await fetchHtml(`/game-jams/${jam.slug}`);
 

@@ -39,6 +39,7 @@ import {
   PlusIcon,
   InfoIcon,
   MilestoneIcon,
+  StopwatchIcon,
 } from "@primer/octicons-react";
 import { useUser } from "@/context/UserContext";
 import { resolveStudioEntry } from "@/lib/studioEntry";
@@ -113,6 +114,22 @@ export default function LeftSidebarComponent({ onNavigate }) {
                 <CalendarIcon />
               </NavList.LeadingVisual>
               Agenda
+            </NavList.Item>
+
+            {/* A jam nasce de um evento da agenda (`game_jams.event_id`), então
+                fica ao lado dela: quem procura "game jam" pensa em evento, não
+                em catálogo. Até aqui a listagem só era alcançável por URL
+                digitada — nem o menu nem a home levavam a `/game-jams`. */}
+            <NavList.Item
+              as={Link}
+              href="/game-jams"
+              aria-current={router.pathname.startsWith("/game-jams") ? "page" : undefined}
+              onClick={onNavigate}
+            >
+              <NavList.LeadingVisual>
+                <StopwatchIcon />
+              </NavList.LeadingVisual>
+              Game Jams
             </NavList.Item>
 
             <NavList.Item as={Link} href="/membros" aria-current={router.pathname.startsWith("/membros")} onClick={onNavigate}>
