@@ -90,6 +90,32 @@ async function findAll({ limit = 60 } = {}) {
 }
 
 /**
+ * Lista para o sitemap: só o endereço (`slug`) e quando mudou.
+ *
+ * Mesmo filtro de `findAll` — evento publicado e público —, porque é o mesmo
+ * filtro de `findBySlug`: para os demais a página da jam responde 404. Anunciar
+ * endereço que responde 404 é o soft 404 que o Search Console cobra.
+ *
+ * Sem `LIMIT`: o teto de 60 de `findAll` é da tela, não do sitemap. Uma jam fora
+ * da lista continuaria existindo, e continuar de fora do sitemap é justamente
+ * o defeito que esta função corrige.
+ */
+async function findAllForSitemap() {
+  const result = await database.query({
+    text: `
+      SELECT j.slug, j.updated_at
+      FROM game_jams j
+      JOIN events e ON e.id = j.event_id
+      WHERE e.status = 'published'
+        AND e.visibility = 'public'
+      ORDER BY j.updated_at DESC
+    `,
+  });
+
+  return result.rows;
+}
+
+/**
  * A jam de um evento, para a página da agenda anunciar (ou oferecer) o sistema.
  *
  * Devolve `null` quando o evento não tem jam: é pergunta de sim/não na página do
@@ -827,6 +853,7 @@ async function publishResults(slug, userId) {
 
 const gameJam = {
   findAll,
+  findAllForSitemap,
   findBySlug,
   findByEventId,
   findSubmittableGames,

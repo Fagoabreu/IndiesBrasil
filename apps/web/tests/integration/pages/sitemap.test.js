@@ -62,6 +62,7 @@ describe("Sitemap", () => {
       "/sitemap/noticias.xml",
       "/sitemap/analises.xml",
       "/sitemap/agenda.xml",
+      "/sitemap/game-jams.xml",
       "/sitemap/streams.xml",
       "/sitemap/assets.xml",
     ]);
@@ -85,6 +86,7 @@ describe("Sitemap", () => {
       "/sitemap/noticias.xml": ["/noticias", `/noticias/${fixtures.newsId}`],
       "/sitemap/analises.xml": ["/analises", `/analises/${fixtures.analiseSlug}`],
       "/sitemap/agenda.xml": ["/agenda", `/agenda/${fixtures.publicEventId}`],
+      "/sitemap/game-jams.xml": ["/game-jams", `/game-jams/${fixtures.jamSlug}`],
       "/sitemap/streams.xml": ["/streams", `/streams/${fixtures.studio.slug}`],
       "/sitemap/assets.xml": ["/assets", `/assets/${fixtures.assetSlug}`],
     };
@@ -101,6 +103,11 @@ describe("Sitemap", () => {
 
     expect(response.status).toBe(200);
     expect(locations(body)).toEqual(expect.arrayContaining(["/", "/posts", "/membros", "/cadastro", "/login"]));
+
+    // `/game-jams` é o hub de um tipo de entidade: mora no arquivo do tipo, não
+    // aqui. Nas duas listas a mesma URL apareceria duplicada no índice, e o
+    // Google passaria a comparar duas cópias do mesmo endereço.
+    expect(locations(body)).not.toContain("/game-jams");
   });
 
   test("Conteúdo bloqueado pela moderação fica fora do sitemap", async () => {

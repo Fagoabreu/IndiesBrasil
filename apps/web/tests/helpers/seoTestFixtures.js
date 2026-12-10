@@ -8,6 +8,7 @@ import course from "models/course";
 import news from "models/news";
 import contentReview from "models/content-review";
 import event from "models/event";
+import gameJam from "models/gameJam";
 import asset from "models/asset";
 import assetCategory from "models/assetCategory";
 import moderation from "models/moderation";
@@ -144,6 +145,30 @@ export async function createSeoFixtures() {
     user.id,
   );
 
+  // Game jam: a página `/game-jams/<slug>` é conteúdo de usuário, e o sitemap a
+  // publica pelo mesmo filtro de `gameJam.findAll` (evento publicado e
+  // público). O evento que a sedia precisa ser do tipo `game_jam`.
+  const jamEvent = await event.create(
+    {
+      title: "Jam Sitemap",
+      description: "Evento que sedia a jam de teste.",
+      starts_at: inDays(13),
+      ends_at: inDays(14),
+      event_type: "game_jam",
+      visibility: "public",
+      status: "published",
+    },
+    user.id,
+  );
+
+  const jam = await gameJam.create(user.id, {
+    event_id: jamEvent.id,
+    theme: "Tema Sitemap",
+    submissions_open_at: inDays(1),
+    submissions_close_at: inDays(2),
+    voting_close_at: inDays(3),
+  });
+
   return {
     user,
     studio,
@@ -157,6 +182,7 @@ export async function createSeoFixtures() {
     privateEventId: privateEvent.id,
     membersEventId: membersEvent.id,
     draftEventId: draftEvent.id,
+    jamSlug: jam.slug,
     blockedGameSlug: blockedGame.slug,
     blockedStudioSlug: blockedStudio.slug,
     assetSlug: assetRow.slug,
