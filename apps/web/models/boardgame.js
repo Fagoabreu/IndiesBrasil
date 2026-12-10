@@ -1,6 +1,7 @@
 import database from "infra/database.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "infra/errors.js";
 import { generateUniqueSlug } from "lib/slug";
+import uploadFile from "@/infra/uploadFile.js";
 import moderation from "./moderation.js";
 import notification from "./notification";
 import reputation from "./reputation";
@@ -753,6 +754,106 @@ async function canEdit(boardgameId, user) {
   return false;
 }
 
+/* =========================================================
+ * Exclusão
+ * ========================================================= */
+
+/**
+ * Remove objetos do Cloudinary e as linhas correspondentes em `uploaded_images`.
+ *
+ * Mesmo contrato de `game.destroyUploadedImages`: a remoção do objeto é
+ * *best-effort*, mas a linha sai de qualquer forma — objeto sem linha continua
+ * sendo cobrado e não há mais registro de que ele existe.
+ */
+async function destroyUploadedImages(imageIds) {
+  const ids = imageIds.filter(Boolean);
+  if (ids.length === 0) return;
+
+  const imageResult = await database.query({
+    text: `SELECT id, public_id, resource_type FROM uploaded_images WHERE id = ANY($1)`,
+    values: [ids],
+  });
+
+  for (const image of imageResult.rows) {
+    try {
+      if (image.resource_type === "raw") {
+        await uploadFile.destroyPdfFile(image.public_id);
+      } else {
+        await uploadFile.destroyFile(image.public_id);
+      }
+    } catch {
+      // Objeto já ausente não pode travar a exclusão.
+    }
+  }
+
+  await database.query({ text: `DELETE FROM uploaded_images WHERE id = ANY($1)`, values: [ids] });
+}
+
+/**
+ * Exclui o jogo de mesa e o que ele deixa fora do banco.
+ *
+ * `DELETE FROM boardgames` sozinho já remove os filhos por `ON DELETE CASCADE`
+ * (mecânicas, seguidores, mídias, avaliações, curtidas, comentários e os
+ * eventos de lançamento que apontam para ele). O que a cascata **não** alcança
+ * são três coisas — e é por isso que esta função não é uma linha só:
+ *
+ * 1. **Capa e banner.** `boardgames.cover_image_id`/`banner_image_id` apontam
+ *    para `uploaded_images` com `ON DELETE SET NULL`: apagar o jogo deixaria a
+ *    linha desvinculada e o objeto no Cloudinary seguiria sendo cobrado (mesmo
+ *    tratamento de `game.deleteGame` e `book.deleteBook`).
+ * 2. **Denúncias e moderação.** `target_id` é texto, sem FK: sem apagar as
+ *    linhas de `target_type = 'boardgame'`, a fila de moderação apontaria para
+ *    um jogo que não existe mais.
+ * 3. **Análises.** `content_reviews.content_id` é polimórfico (`content_type` +
+ *    UUID) e também não tem FK: a análise continuaria publicada em
+ *    `/analises/<slug>` falando de um jogo ausente, com a capa dela ainda no
+ *    Cloudinary. As linhas saem **antes** das capas, porque
+ *    `cover_image_id` referencia `uploaded_images` sem cascata.
+ *
+ * As mídias (`boardgame_media`) são URLs externas — vídeo do YouTube, imagem
+ * hospedada fora —, então a cascata resolve a linha e não há objeto nosso a
+ * apagar.
+ */
+async function deleteBoardgame(slug) {
+  const boardgameResult = await database.query({
+    text: `SELECT id, cover_image_id, banner_image_id FROM boardgames WHERE slug = $1`,
+    values: [slug],
+  });
+
+  if (!boardgameResult.rowCount) {
+    throw new NotFoundError({ message: `Jogo de mesa "${slug}" não encontrado.` });
+  }
+
+  const { id: boardgameId, cover_image_id, banner_image_id } = boardgameResult.rows[0];
+
+  // 1. Capa e banner: remove do Cloudinary e depois a linha em `uploaded_images`.
+  await destroyUploadedImages([cover_image_id, banner_image_id]);
+
+  // 2. Denúncias e ações de moderação: `target_id` é texto, sem FK.
+  await database.query({ text: `DELETE FROM reports WHERE target_type = 'boardgame' AND target_id = $1::text`, values: [boardgameId] });
+  await database.query({
+    text: `DELETE FROM moderation_actions WHERE target_type = 'boardgame' AND target_id = $1::text`,
+    values: [boardgameId],
+  });
+
+  // 3. Análises do jogo de mesa (e as capas delas).
+  const reviewsResult = await database.query({
+    text: `SELECT cover_image_id FROM content_reviews WHERE content_type = 'boardgame' AND content_id = $1`,
+    values: [boardgameId],
+  });
+
+  if (reviewsResult.rowCount > 0) {
+    await database.query({
+      text: `DELETE FROM content_reviews WHERE content_type = 'boardgame' AND content_id = $1`,
+      values: [boardgameId],
+    });
+    await destroyUploadedImages(reviewsResult.rows.map((review) => review.cover_image_id));
+  }
+
+  // 4. A linha do jogo de mesa. Filhos saem por cascata.
+  await database.query({ text: `DELETE FROM boardgames WHERE id = $1`, values: [boardgameId] });
+}
+
 // eslint-disable-next-line import/no-anonymous-default-export
 export default {
   findAll,
@@ -766,6 +867,7 @@ export default {
   create,
   update,
   canEdit,
+  deleteBoardgame,
   generateSlug,
   saveCover,
   saveBanner,

@@ -1011,6 +1011,38 @@ async function canEdit(game, userId) {
  * ========================================================= */
 
 /**
+ * Remove objetos do Cloudinary e as linhas correspondentes em `uploaded_images`.
+ *
+ * A remoção do objeto é *best-effort* — arquivo já ausente no bucket não pode
+ * travar a exclusão do conteúdo —, mas a linha sai de qualquer forma: linha sem
+ * objeto é menos ruim que objeto sem linha, porque o objeto continua sendo
+ * cobrado e não há mais registro de que ele existe.
+ */
+async function destroyUploadedImages(imageIds) {
+  const ids = imageIds.filter(Boolean);
+  if (ids.length === 0) return;
+
+  const imageResult = await database.query({
+    text: `SELECT id, public_id, resource_type FROM uploaded_images WHERE id = ANY($1)`,
+    values: [ids],
+  });
+
+  for (const image of imageResult.rows) {
+    try {
+      if (image.resource_type === "raw") {
+        await uploadFile.destroyPdfFile(image.public_id);
+      } else {
+        await uploadFile.destroyFile(image.public_id);
+      }
+    } catch {
+      // Objeto já ausente não pode travar a exclusão.
+    }
+  }
+
+  await database.query({ text: `DELETE FROM uploaded_images WHERE id = ANY($1)`, values: [ids] });
+}
+
+/**
  * Exclui o jogo e o que ele deixa fora do banco.
  *
  * `DELETE FROM games` sozinho já remove os filhos por `ON DELETE CASCADE`
@@ -1029,6 +1061,11 @@ async function canEdit(game, userId) {
  * 3. **Denúncias e moderação.** `target_id` é texto e não tem FK: sem apagar as
  *    linhas de `target_type = 'game'`, a fila de moderação apontaria para um
  *    jogo que não existe mais (mesmo caso de `gameBuild.removeBuild`).
+ * 4. **Análises.** `content_reviews.content_id` é polimórfico (`content_type` +
+ *    UUID) e também não tem FK: a análise continuaria publicada em
+ *    `/analises/<slug>` falando de um jogo que não existe — e a capa dela
+ *    seguiria no Cloudinary. As linhas saem **antes** das capas porque
+ *    `cover_image_id` referencia `uploaded_images` sem cascata.
  *
  * Cada passo externo é *best-effort*: um objeto já ausente no bucket não pode
  * impedir a remoção do registro (a linha sem objeto é pior que o objeto sem
@@ -1048,27 +1085,7 @@ async function deleteGame(slug) {
 
   // 1. Artes de capa/banner: remove do Cloudinary e depois a linha em
   //    `uploaded_images`. A FK é `SET NULL`, então a linha não sairia sozinha.
-  const imageIds = [cover_image_id, banner_image_id].filter(Boolean);
-  if (imageIds.length > 0) {
-    const imageResult = await database.query({
-      text: `SELECT id, public_id, resource_type FROM uploaded_images WHERE id = ANY($1)`,
-      values: [imageIds],
-    });
-
-    for (const image of imageResult.rows) {
-      try {
-        if (image.resource_type === "raw") {
-          await uploadFile.destroyPdfFile(image.public_id);
-        } else {
-          await uploadFile.destroyFile(image.public_id);
-        }
-      } catch {
-        // Objeto já ausente não pode travar a exclusão do jogo.
-      }
-    }
-
-    await database.query({ text: `DELETE FROM uploaded_images WHERE id = ANY($1)`, values: [imageIds] });
-  }
+  await destroyUploadedImages([cover_image_id, banner_image_id]);
 
   // 2. Arquivos de build: apaga o objeto do zip e, no build `web`, o pacote de
   //    arquivos ao lado (mesmo par de `gameBuild.removeBuild`).
@@ -1100,7 +1117,25 @@ async function deleteGame(slug) {
     values: [gameId],
   });
 
-  // 4. A linha do jogo. Filhos saem por cascata; produtos de loja ficam com
+  // 4. Análises do jogo. `content_reviews.content_id` é polimórfico e sem FK:
+  //    sem apagar as linhas, `/analises/<slug>` continuaria publicada apontando
+  //    para um jogo inexistente. As linhas saem antes das capas porque
+  //    `content_reviews.cover_image_id` referencia `uploaded_images` sem cascata
+  //    (a capa ainda existente bloquearia o DELETE da imagem).
+  const reviewsResult = await database.query({
+    text: `SELECT cover_image_id FROM content_reviews WHERE content_type = 'game' AND content_id = $1`,
+    values: [gameId],
+  });
+
+  if (reviewsResult.rowCount > 0) {
+    await database.query({
+      text: `DELETE FROM content_reviews WHERE content_type = 'game' AND content_id = $1`,
+      values: [gameId],
+    });
+    await destroyUploadedImages(reviewsResult.rows.map((review) => review.cover_image_id));
+  }
+
+  // 5. A linha do jogo. Filhos saem por cascata; produtos de loja ficam com
   //    `game_id` nulo.
   await database.query({ text: `DELETE FROM games WHERE id = $1`, values: [gameId] });
 }

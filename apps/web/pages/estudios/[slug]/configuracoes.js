@@ -291,6 +291,11 @@ export default function ConfiguracoesPage() {
   const [newBoardgameStage, setNewBoardgameStage] = useState("concept");
   const [creatingBoardgame, setCreatingBoardgame] = useState(false);
   const [boardgameMsg, setBoardgameMsg] = useState({ type: null, text: "" });
+  // Exclusão de jogo de mesa: mesmo desenho da exclusão de jogo — o diálogo
+  // guarda o alvo (slug + nome) e o erro da ação fica nele, não na lista.
+  const [boardgameToDelete, setBoardgameToDelete] = useState(null);
+  const [deletingBoardgame, setDeletingBoardgame] = useState(false);
+  const [deleteBoardgameError, setDeleteBoardgameError] = useState(null);
 
   // Publicações (livros/quadrinhos)
   const [books, setBooks] = useState([]);
@@ -864,6 +869,33 @@ export default function ConfiguracoesPage() {
       setDeleteGameError(err.message);
     } finally {
       setDeletingGame(false);
+    }
+  }
+
+  async function handleConfirmDeleteBoardgame() {
+    if (!boardgameToDelete) return;
+
+    const target = boardgameToDelete;
+    setDeletingBoardgame(true);
+    setDeleteBoardgameError(null);
+    try {
+      const res = await fetch(`/api/v1/boardgames/${target.slug}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || "Erro ao excluir jogo de mesa.");
+      }
+
+      setBoardgameToDelete(null);
+      setBoardgameMsg({ type: "success", text: `Jogo de mesa "${target.name}" excluído.` });
+      fetchBoardgames();
+    } catch (err) {
+      setDeleteBoardgameError(err.message);
+    } finally {
+      setDeletingBoardgame(false);
     }
   }
 
@@ -2860,6 +2892,16 @@ export default function ConfiguracoesPage() {
                       >
                         Classificar IA
                       </button>
+                      <button
+                        type="button"
+                        className={styles.btnDeleteGame}
+                        onClick={() => {
+                          setDeleteBoardgameError(null);
+                          setBoardgameToDelete({ slug: bg.slug, name: bg.name });
+                        }}
+                      >
+                        Excluir
+                      </button>
                     </div>
 
                     {editingBoardgameSlug === bg.slug && (
@@ -3254,6 +3296,23 @@ export default function ConfiguracoesPage() {
             </form>
 
             {boardgameMsg.text && <StatusMessageComponent type={boardgameMsg.type} message={boardgameMsg.text} />}
+
+            {boardgameToDelete && (
+              <ConfirmDialog
+                title="Excluir jogo de mesa"
+                description={`Tem certeza de que quer excluir "${boardgameToDelete.name}"?`}
+                details="O jogo de mesa, as imagens de capa e banner, as mídias, as avaliações e as análises dele serão removidos. Esta ação não pode ser desfeita."
+                error={deleteBoardgameError}
+                confirmLabel="Excluir"
+                danger
+                loading={deletingBoardgame}
+                onConfirm={handleConfirmDeleteBoardgame}
+                onClose={() => {
+                  setBoardgameToDelete(null);
+                  setDeleteBoardgameError(null);
+                }}
+              />
+            )}
           </section>
         )}
 

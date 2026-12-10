@@ -161,6 +161,12 @@ describe("GET/PATCH/DELETE /api/v1/games/[slug]", () => {
       text: `INSERT INTO moderation_actions (target_type, target_id, reason, moderator_id, revoked_at) VALUES ('game', $1, 'spam', $2, now())`,
       values: [createdGame.id, otherUserId],
     });
+    // A análise também não tem FK com o jogo: `content_id` é polimórfico. Sem a
+    // limpeza em `game.deleteGame`, ela seguiria publicada em `/analises`.
+    await database.query({
+      text: `INSERT INTO content_reviews (id, slug, title, author_id, content_type, content_id, rating) VALUES (gen_random_uuid(), $1, $2, $3, 'game', $4, 4)`,
+      values: ["analise-jogo-excluido", "Análise do jogo excluído", otherUserId, createdGame.id],
+    });
 
     const response = await fetch(`${webserver.origin}/api/v1/games/${createdGame.slug}`, {
       method: "DELETE",
@@ -197,5 +203,13 @@ describe("GET/PATCH/DELETE /api/v1/games/[slug]", () => {
       values: [createdGame.id],
     });
     expect(moderationActions.rows[0].total).toBe(0);
+
+    // A análise publicada do jogo também sai: `content_id` é polimórfico e a
+    // linha ficaria órfã — e ainda visível em `/analises`.
+    const analyses = await database.query({
+      text: `SELECT COUNT(*)::int AS total FROM content_reviews WHERE content_type = 'game' AND content_id = $1`,
+      values: [createdGame.id],
+    });
+    expect(analyses.rows[0].total).toBe(0);
   });
 });
