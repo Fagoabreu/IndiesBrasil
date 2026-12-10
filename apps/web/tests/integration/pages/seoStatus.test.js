@@ -50,6 +50,22 @@ describe("Status das páginas de conteúdo", () => {
     expect(await status("/estudios/%5Bslug%5D/press-kit")).toBe(404);
   });
 
+  test("press kit de estúdio sem catálogo responde 404", async () => {
+    // Estúdio válido, mas sem nenhuma obra publicada: o documento repetiria a
+    // mesma casca vazia em todo endereço de press kit — o texto duplicado que o
+    // Search Console lê como soft 404 (`v-e-t-o-r-games` aparecia assim).
+    const { user } = await createActivatedUserWithSession({
+      username: "EstudioSemCatalogo",
+      email: "estudio.sem.catalogo@teste.dev",
+      password: TEST_CREDENTIALS.userDefault,
+      cpf: 90123456712,
+    });
+
+    const emptyStudio = await organization.create(user, { name: "Estúdio Sem Catálogo" });
+
+    expect(await status(`/estudios/${emptyStudio.slug}/press-kit`)).toBe(404);
+  });
+
   test("formulário de análise é noindex", async () => {
     const response = await fetch(`${origin}/analises/novo`);
     const html = await response.text();

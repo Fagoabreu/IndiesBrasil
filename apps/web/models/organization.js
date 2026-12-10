@@ -225,6 +225,68 @@ async function findById(id) {
 }
 
 /**
+ * O estúdio tem alguma obra publicada que o visitante consiga abrir?
+ *
+ * O press kit repete o catálogo do estúdio. Sem catálogo não há o que apresentar
+ * — a página seria a mesma casca vazia em qualquer slug, e o Search Console lê
+ * isso como soft 404 (`v-e-t-o-r-games` aparecia assim no relatório).
+ *
+ * O filtro de moderação é o mesmo de `findAll`/`findAllForSitemap` de cada
+ * produto: obra bloqueada — ou de estúdio bloqueado — não aparece no press kit
+ * (as rotas respondem 404 para ela), então não conta como catálogo. Sem esse
+ * filtro, um estúdio com uma única obra bloqueada responderia 200 com a casca
+ * vazia.
+ */
+async function hasCatalog(orgId) {
+  const result = await database.query({
+    text: `
+      SELECT (
+        EXISTS (
+          SELECT 1 FROM games g
+          WHERE g.owner_org_id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM moderation_actions ma
+              WHERE ma.revoked_at IS NULL
+                AND (ma.expires_at IS NULL OR ma.expires_at > now())
+                AND (
+                  (ma.target_type = 'game' AND ma.target_id = g.id::text)
+                  OR (ma.target_type = 'studio' AND ma.target_id = g.owner_org_id::text)
+                )
+            )
+        ) OR EXISTS (
+          SELECT 1 FROM boardgames bg
+          WHERE bg.owner_org_id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM moderation_actions ma
+              WHERE ma.revoked_at IS NULL
+                AND (ma.expires_at IS NULL OR ma.expires_at > now())
+                AND (
+                  (ma.target_type = 'boardgame' AND ma.target_id = bg.id::text)
+                  OR (ma.target_type = 'studio' AND ma.target_id = bg.owner_org_id::text)
+                )
+            )
+        ) OR EXISTS (
+          SELECT 1 FROM books b
+          WHERE b.owner_org_id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM moderation_actions ma
+              WHERE ma.revoked_at IS NULL
+                AND (ma.expires_at IS NULL OR ma.expires_at > now())
+                AND (
+                  (ma.target_type = 'book' AND ma.target_id = b.id::text)
+                  OR (ma.target_type = 'studio' AND ma.target_id = b.owner_org_id::text)
+                )
+            )
+        )
+      ) AS has_catalog
+    `,
+    values: [orgId],
+  });
+
+  return result.rows[0].has_catalog;
+}
+
+/**
  * O que falta para o estúdio ser elegível a vender na loja.
  *
  * Critérios (dados verificados):
@@ -1643,6 +1705,7 @@ const organization = {
   findByMember,
   findBySlug,
   findById,
+  hasCatalog,
   create,
   update,
   saveLogo,

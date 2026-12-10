@@ -465,11 +465,15 @@ function BookDetail({ book }) {
  * ========================================================= */
 
 /**
- * 404 no servidor para estúdio inexistente.
+ * 404 no servidor para estúdio inexistente — ou sem catálogo.
  *
  * A página é montada no cliente: sem esta checagem, **qualquer** slug — inclusive
  * o literal `[slug]` que aparece nas listas de rotas da documentação — respondia
  * 200 com `Carregando press kit...`, e o Search Console marcava como soft 404.
+ *
+ * Estúdio válido mas sem obra publicada tem o mesmo destino: o press kit repetiria
+ * a casca vazia em todo endereço (o `v-e-t-o-r-games` do relatório). Sem catálogo
+ * não há press kit — há 404.
  */
 export async function getServerSideProps(context) {
   const { slug } = context.params;
@@ -479,7 +483,10 @@ export async function getServerSideProps(context) {
 
   try {
     const organization = (await import("@/models/organization")).default;
-    await organization.findBySlug(slug);
+    const studio = await organization.findBySlug(slug);
+
+    if (!(await organization.hasCatalog(studio.id))) return { notFound: true };
+
     return { props: {} };
   } catch (error) {
     // `findBySlug` lança `NotFoundError` para estúdio inexistente **ou bloqueado**
