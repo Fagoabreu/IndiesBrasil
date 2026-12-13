@@ -8,6 +8,7 @@ import { useUser } from "@/context/UserContext";
 import { pageTitle, SITE_URL } from "@/lib/seo";
 import { RATING_LABELS, RATING_ORDER } from "@/lib/rating-constants";
 import { AI_USAGE_LEVELS, formatAiLevelLabel } from "@/lib/ai-usage";
+import { DEFAULT_PRODUCT_SORT, PRODUCT_SORT_OPTIONS } from "@/lib/productSort";
 import styles from "./index.module.css";
 
 const PAGE_TITLE = pageTitle("Quadrinhos e Livros");
@@ -65,31 +66,36 @@ export default function QuadrinhosPage({ initialBooks }) {
   const [stage, setStage] = useState("");
   const [contentRating, setContentRating] = useState("");
   const [aiLevel, setAiLevel] = useState("");
+  const [sort, setSort] = useState(DEFAULT_PRODUCT_SORT.field);
 
   const [followingBooks, setFollowingBooks] = useState([]);
   const [followingLoading, setFollowingLoading] = useState(false);
 
-  const loadAll = useCallback(async (pageNum, searchQuery, bookTypeQuery, stageQuery, ratingQuery, aiQuery) => {
-    setAllLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: pageNum,
-        limit: LIMIT,
-        search: searchQuery,
-        book_type: bookTypeQuery,
-        stage: stageQuery,
-        content_rating: ratingQuery,
-        ai_level: aiQuery,
-      });
-      const res = await fetch(`/api/v1/books?${params}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      setAllBooks((prev) => (pageNum === 1 ? data : [...prev, ...data]));
-      setAllHasMore(data.length === LIMIT);
-    } finally {
-      setAllLoading(false);
-    }
-  }, []);
+  const loadAll = useCallback(
+    async (pageNum, searchQuery, bookTypeQuery, stageQuery, ratingQuery, aiQuery, sortQuery = DEFAULT_PRODUCT_SORT.field) => {
+      setAllLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: pageNum,
+          limit: LIMIT,
+          search: searchQuery,
+          book_type: bookTypeQuery,
+          stage: stageQuery,
+          content_rating: ratingQuery,
+          ai_level: aiQuery,
+          sort: sortQuery,
+        });
+        const res = await fetch(`/api/v1/books?${params}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setAllBooks((prev) => (pageNum === 1 ? data : [...prev, ...data]));
+        setAllHasMore(data.length === LIMIT);
+      } finally {
+        setAllLoading(false);
+      }
+    },
+    [],
+  );
 
   // Primeira execução pulada: a página 1 já veio do servidor (ver
   // `pages/jogos/index.js`).
@@ -101,18 +107,18 @@ export default function QuadrinhosPage({ initialBooks }) {
 
       if (skipInitialLoad.current) {
         skipInitialLoad.current = false;
-        if (!search && !bookType && !stage && !contentRating && !aiLevel) return;
+        if (!search && !bookType && !stage && !contentRating && !aiLevel && sort === DEFAULT_PRODUCT_SORT.field) return;
       }
 
-      loadAll(1, search, bookType, stage, contentRating, aiLevel);
+      loadAll(1, search, bookType, stage, contentRating, aiLevel, sort);
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, bookType, stage, contentRating, aiLevel]);
+  }, [search, bookType, stage, contentRating, aiLevel, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (allPage > 1) loadAll(allPage, search, bookType, stage, contentRating, aiLevel);
+    if (allPage > 1) loadAll(allPage, search, bookType, stage, contentRating, aiLevel, sort);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allPage]);
 
@@ -214,6 +220,14 @@ export default function QuadrinhosPage({ initialBooks }) {
                     </option>
                   ))}
                   <option value="none">Não informado</option>
+                </select>
+                {/* Ordem do catálogo (`lib/productSort.js`). */}
+                <select className={styles.select} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordenar publicações">
+                  {PRODUCT_SORT_OPTIONS.map((option) => (
+                    <option key={option.field} value={option.field}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

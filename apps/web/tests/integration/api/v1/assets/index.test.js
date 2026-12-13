@@ -156,4 +156,9 @@ describe("GET /api/v1/assets", () => {
 
     expect(body).toHaveLength(1);
   });
+
+  test("?sort= desconhecido responde 400", async () => {
+    const response = await fetch(`${webserver.origin}/api/v1/assets?sort=avaliacao`);
+    expect(response.status).toBe(400);
+  });
 });

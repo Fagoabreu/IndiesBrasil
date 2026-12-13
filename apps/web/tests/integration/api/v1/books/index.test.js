@@ -85,4 +85,9 @@ describe("GET /api/v1/books", () => {
     expect(body).toHaveLength(1);
     expect(body[0].title).toBe("Livro da Lista");
   });
+
+  test("?sort= desconhecido responde 400", async () => {
+    const response = await fetch(`${webserver.origin}/api/v1/books?sort=avaliacao`);
+    expect(response.status).toBe(400);
+  });
 });

@@ -4,6 +4,7 @@ import asset from "models/asset";
 import assetCategory from "models/assetCategory";
 import { isValidGroupKey, ASSET_GROUP_KEYS } from "lib/assetGroups";
 import { parseAiLevelFilter } from "lib/productFilters";
+import { resolveProductSort } from "lib/productSort";
 import { ValidationError } from "infra/errors";
 
 export default createRouter()
@@ -19,7 +20,7 @@ export default createRouter()
  * mesmo raciocínio de `?sort=` desconhecido em `/api/v1/users`.
  */
 async function getHandler(request, response) {
-  const { page = 1, limit = 20, search = "", category = "", group = "", free, ai_level } = request.query;
+  const { page = 1, limit = 20, search = "", category = "", group = "", free, ai_level, sort } = request.query;
 
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
   const limitNumber = Math.min(Math.max(Number.parseInt(limit, 10) || 20, 1), 50);
@@ -60,6 +61,8 @@ async function getHandler(request, response) {
     group,
     free: freeFilter,
     aiLevel: parseAiLevelFilter(ai_level),
+    // `rating` (padrão) = melhor avaliado primeiro; `recent` = leitura antiga.
+    sort: resolveProductSort(sort).field,
   });
 
   return response.status(200).json(assets);

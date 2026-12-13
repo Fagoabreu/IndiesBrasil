@@ -9,6 +9,7 @@ import { useUser } from "@/context/UserContext";
 import { pageTitle, SITE_URL } from "@/lib/seo";
 import { RATING_LABELS, RATING_ORDER } from "@/lib/rating-constants";
 import { AI_USAGE_LEVELS, formatAiLevelLabel } from "@/lib/ai-usage";
+import { DEFAULT_PRODUCT_SORT, PRODUCT_SORT_OPTIONS } from "@/lib/productSort";
 import styles from "./index.module.css";
 
 const PAGE_TITLE = pageTitle("Jogos de Mesa");
@@ -65,32 +66,37 @@ export default function JogosDeMessaPage({ initialGames }) {
   const [stage, setStage] = useState("");
   const [contentRating, setContentRating] = useState("");
   const [aiLevel, setAiLevel] = useState("");
+  const [sort, setSort] = useState(DEFAULT_PRODUCT_SORT.field);
 
   // aba "Seguindo"
   const [followingGames, setFollowingGames] = useState([]);
   const [followingLoading, setFollowingLoading] = useState(false);
 
-  const loadAll = useCallback(async (pageNum, searchQuery, categoryQuery, stageQuery, ratingQuery, aiQuery) => {
-    setAllLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: pageNum,
-        limit: LIMIT,
-        search: searchQuery,
-        category: categoryQuery,
-        stage: stageQuery,
-        content_rating: ratingQuery,
-        ai_level: aiQuery,
-      });
-      const res = await fetch(`/api/v1/boardgames?${params}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      setAllGames((prev) => (pageNum === 1 ? data : [...prev, ...data]));
-      setAllHasMore(data.length === LIMIT);
-    } finally {
-      setAllLoading(false);
-    }
-  }, []);
+  const loadAll = useCallback(
+    async (pageNum, searchQuery, categoryQuery, stageQuery, ratingQuery, aiQuery, sortQuery = DEFAULT_PRODUCT_SORT.field) => {
+      setAllLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: pageNum,
+          limit: LIMIT,
+          search: searchQuery,
+          category: categoryQuery,
+          stage: stageQuery,
+          content_rating: ratingQuery,
+          ai_level: aiQuery,
+          sort: sortQuery,
+        });
+        const res = await fetch(`/api/v1/boardgames?${params}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setAllGames((prev) => (pageNum === 1 ? data : [...prev, ...data]));
+        setAllHasMore(data.length === LIMIT);
+      } finally {
+        setAllLoading(false);
+      }
+    },
+    [],
+  );
 
   // Primeira execução pulada: a página 1 já veio do servidor (ver
   // `pages/jogos/index.js`).
@@ -103,18 +109,18 @@ export default function JogosDeMessaPage({ initialGames }) {
 
       if (skipInitialLoad.current) {
         skipInitialLoad.current = false;
-        if (!search && !category && !stage && !contentRating && !aiLevel) return;
+        if (!search && !category && !stage && !contentRating && !aiLevel && sort === DEFAULT_PRODUCT_SORT.field) return;
       }
 
-      loadAll(1, search, category, stage, contentRating, aiLevel);
+      loadAll(1, search, category, stage, contentRating, aiLevel, sort);
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, category, stage, contentRating, aiLevel]);
+  }, [search, category, stage, contentRating, aiLevel, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (allPage > 1) loadAll(allPage, search, category, stage, contentRating, aiLevel);
+    if (allPage > 1) loadAll(allPage, search, category, stage, contentRating, aiLevel, sort);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allPage]);
 
@@ -218,6 +224,14 @@ export default function JogosDeMessaPage({ initialGames }) {
                     </option>
                   ))}
                   <option value="none">Não informado</option>
+                </select>
+                {/* Ordem do catálogo (`lib/productSort.js`). */}
+                <select className={styles.select} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordenar jogos de mesa">
+                  {PRODUCT_SORT_OPTIONS.map((option) => (
+                    <option key={option.field} value={option.field}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

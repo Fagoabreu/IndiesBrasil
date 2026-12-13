@@ -11,6 +11,7 @@ import { useUser } from "@/context/UserContext";
 import { pageTitle, SITE_URL } from "@/lib/seo";
 import { RATING_LABELS, RATING_ORDER } from "@/lib/rating-constants";
 import { AI_USAGE_LEVELS, formatAiLevelLabel } from "@/lib/ai-usage";
+import { DEFAULT_PRODUCT_SORT, PRODUCT_SORT_OPTIONS } from "@/lib/productSort";
 import styles from "./index.module.css";
 
 const PAGE_TITLE = pageTitle("Jogos");
@@ -114,33 +115,38 @@ export default function JogosPage({ initialGames, genreTree = [], popularTags = 
   const [stage, setStage] = useState(() => queryFilter(router.query, "stage"));
   const [contentRating, setContentRating] = useState("");
   const [aiLevel, setAiLevel] = useState("");
+  const [sort, setSort] = useState(DEFAULT_PRODUCT_SORT.field);
 
   // aba "Seguindo"
   const [followingGames, setFollowingGames] = useState([]);
   const [followingLoading, setFollowingLoading] = useState(false);
 
-  const loadAll = useCallback(async (pageNum, searchQuery, genreQuery, stageQuery, ratingQuery, aiQuery, tagQuery = "") => {
-    setAllLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: pageNum,
-        limit: LIMIT,
-        search: searchQuery,
-        genre: genreQuery,
-        stage: stageQuery,
-        tag: tagQuery,
-        content_rating: ratingQuery,
-        ai_level: aiQuery,
-      });
-      const res = await fetch(`/api/v1/games?${params}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      setAllGames((prev) => (pageNum === 1 ? data : [...prev, ...data]));
-      setAllHasMore(data.length === LIMIT);
-    } finally {
-      setAllLoading(false);
-    }
-  }, []);
+  const loadAll = useCallback(
+    async (pageNum, searchQuery, genreQuery, stageQuery, ratingQuery, aiQuery, tagQuery = "", sortQuery = DEFAULT_PRODUCT_SORT.field) => {
+      setAllLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: pageNum,
+          limit: LIMIT,
+          search: searchQuery,
+          genre: genreQuery,
+          stage: stageQuery,
+          tag: tagQuery,
+          content_rating: ratingQuery,
+          ai_level: aiQuery,
+          sort: sortQuery,
+        });
+        const res = await fetch(`/api/v1/games?${params}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setAllGames((prev) => (pageNum === 1 ? data : [...prev, ...data]));
+        setAllHasMore(data.length === LIMIT);
+      } finally {
+        setAllLoading(false);
+      }
+    },
+    [],
+  );
 
   // A primeira página já veio do servidor. O efeito de filtros roda também na
   // montagem, e refazer ali a mesma busca jogaria `allLoading` para `true` —
@@ -156,18 +162,18 @@ export default function JogosPage({ initialGames, genreTree = [], popularTags = 
 
       if (skipInitialLoad.current) {
         skipInitialLoad.current = false;
-        if (!search && !genre && !tag && !stage && !contentRating && !aiLevel) return;
+        if (!search && !genre && !tag && !stage && !contentRating && !aiLevel && sort === DEFAULT_PRODUCT_SORT.field) return;
       }
 
-      loadAll(1, search, genre, stage, contentRating, aiLevel, tag);
+      loadAll(1, search, genre, stage, contentRating, aiLevel, tag, sort);
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, genre, tag, stage, contentRating, aiLevel]);
+  }, [search, genre, tag, stage, contentRating, aiLevel, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (allPage > 1) loadAll(allPage, search, genre, stage, contentRating, aiLevel, tag);
+    if (allPage > 1) loadAll(allPage, search, genre, stage, contentRating, aiLevel, tag, sort);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allPage]);
 
@@ -281,6 +287,15 @@ export default function JogosPage({ initialGames, genreTree = [], popularTags = 
                   </option>
                 ))}
                 <option value="none">Não informado</option>
+              </select>
+              {/* Ordem do catálogo (`lib/productSort.js`): padrão "mais bem
+                  avaliados"; "mais recentes" preserva a leitura antiga. */}
+              <select className={styles.select} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordenar jogos">
+                {PRODUCT_SORT_OPTIONS.map((option) => (
+                  <option key={option.field} value={option.field}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </div>
           </>

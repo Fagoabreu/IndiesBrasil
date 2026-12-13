@@ -11,7 +11,7 @@ import { FILTER_NONE } from "lib/productFilters";
  * List / Search
  * ========================================================= */
 
-async function findAll({ page = 1, limit = 20, search = "", category = "", stage = "", contentRating = "", aiLevel = "" } = {}) {
+async function findAll({ page = 1, limit = 20, search = "", category = "", stage = "", contentRating = "", aiLevel = "", sort = "rating" } = {}) {
   const offset = (page - 1) * limit;
   const filters = [];
   const values = [limit, offset, search, category, stage];
@@ -33,6 +33,23 @@ async function findAll({ page = 1, limit = 20, search = "", category = "", stage
   }
 
   const filterSql = filters.length ? `AND ${filters.join("\n        AND ")}` : "";
+
+  // Ver `game.findAll`: ordem do catálogo (avaliação → completude → seguidores)
+  // e `recent` para a leitura antiga. Campos básicos de um jogo de mesa: capa,
+  // nome, classificação, categoria, uso de IA e descrição.
+  const completeness = `(
+          (CASE WHEN ui_cover.secure_url IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN bg.name IS NOT NULL AND bg.name <> '' THEN 1 ELSE 0 END)
+        + (CASE WHEN bg.content_rating IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN bg.category IS NOT NULL AND bg.category <> '' THEN 1 ELSE 0 END)
+        + (CASE WHEN bg.ai_level IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN bg.short_description IS NOT NULL OR bg.description IS NOT NULL THEN 1 ELSE 0 END)
+      )`;
+
+  const orderBy =
+    sort === "recent"
+      ? "bg.created_at DESC, bg.id DESC"
+      : `avg_rating DESC NULLS LAST, ${completeness} DESC, follower_count DESC, bg.created_at DESC, bg.id DESC`;
 
   const result = await database.query({
     text: `
@@ -75,7 +92,7 @@ async function findAll({ page = 1, limit = 20, search = "", category = "", stage
         )
       GROUP BY bg.id, ui_cover.secure_url, ui_ban.secure_url,
                o.name, o.slug, ui_logo.secure_url
-      ORDER BY bg.created_at DESC
+      ORDER BY ${orderBy}
       LIMIT $1 OFFSET $2
     `,
     values,

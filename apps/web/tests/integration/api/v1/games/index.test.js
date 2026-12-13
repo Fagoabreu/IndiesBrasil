@@ -87,3 +87,69 @@ describe("GET /api/v1/games", () => {
     expect(body[0].name).toBe("Jogo da Lista");
   });
 });
+
+/**
+ * Ordem padrão do catálogo (`lib/productSort.js`): avaliação desc → completude →
+ * seguidores. `?sort=recent` preserva a leitura antiga (`created_at` desc).
+ *
+ * O caso monta o cenário que separa as duas ordens: o jogo **bem avaliado é mais
+ * antigo** e o jogo **sem nota é mais novo**. Se o padrão ainda fosse
+ * `created_at`, o novo apareceria primeiro — e o teste falharia.
+ */
+describe("GET /api/v1/games — ordenação do catálogo", () => {
+  let ratedGame;
+  let newerGame;
+
+  beforeAll(async () => {
+    const ownerCtx = await createActivatedUserWithSession({
+      username: "DonoOrdemJogo",
+      email: "dono.ordem.jogo@curso.dev",
+      password: TEST_CREDENTIALS.userDefault,
+      cpf: 55123456901,
+    });
+
+    const orderStudio = await organization.create(ownerCtx.user, { name: "Estúdio Ordem Jogo" });
+
+    // Criado primeiro (mais antigo) e com nota máxima.
+    ratedGame = await game.create(orderStudio.id, ownerCtx.user.id, {
+      name: "Jogo Antigo Bem Avaliado",
+      short_description: "Recebeu nota máxima",
+      genre: "Ação",
+      stage: "released",
+    });
+    await game.createReview(ratedGame.id, ownerCtx.user.id, { rating: 5, content: "Excelente" });
+
+    // Criado depois (mais novo) e sem nenhuma avaliação.
+    newerGame = await game.create(orderStudio.id, ownerCtx.user.id, {
+      name: "Jogo Novo Sem Nota",
+      short_description: "Ainda sem avaliações",
+      genre: "Ação",
+      stage: "concept",
+    });
+  });
+
+  test("sem parâmetro ordena por avaliação — o bem avaliado vem antes do novo sem nota", async () => {
+    const response = await fetch(`${webserver.origin}/api/v1/games`);
+    expect(response.status).toBe(200);
+
+    const names = (await response.json()).map((item) => item.name);
+    expect(names).toContain(ratedGame.name);
+    expect(names.indexOf(ratedGame.name)).toBeLessThan(names.indexOf(newerGame.name));
+  });
+
+  test("?sort=recent devolve a leitura antiga — o mais novo primeiro", async () => {
+    const response = await fetch(`${webserver.origin}/api/v1/games?sort=recent`);
+    expect(response.status).toBe(200);
+
+    const names = (await response.json()).map((item) => item.name);
+    expect(names).toContain(newerGame.name);
+    expect(names.indexOf(newerGame.name)).toBeLessThan(names.indexOf(ratedGame.name));
+  });
+
+  test("?sort= desconhecido responde 400, não o padrão", async () => {
+    // Sem o 400, `?sort=avaliacao` devolveria o catálogo como se a ordenação
+    // pedida tivesse sido aplicada.
+    const response = await fetch(`${webserver.origin}/api/v1/games?sort=avaliacao`);
+    expect(response.status).toBe(400);
+  });
+});

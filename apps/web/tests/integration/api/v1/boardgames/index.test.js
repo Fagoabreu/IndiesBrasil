@@ -85,4 +85,9 @@ describe("GET /api/v1/boardgames", () => {
     expect(body).toHaveLength(1);
     expect(body[0].name).toBe("Jogo de Mesa da Lista");
   });
+
+  test("?sort= desconhecido responde 400", async () => {
+    const response = await fetch(`${webserver.origin}/api/v1/boardgames?sort=avaliacao`);
+    expect(response.status).toBe(400);
+  });
 });

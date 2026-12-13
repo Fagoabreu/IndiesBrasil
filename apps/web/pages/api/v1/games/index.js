@@ -2,6 +2,7 @@ import { createRouter } from "next-connect";
 import controller from "infra/controller";
 import game from "models/game";
 import { parseAiLevelFilter, parseContentRatingFilter } from "lib/productFilters";
+import { resolveProductSort } from "lib/productSort";
 
 export default createRouter()
   .use(controller.injectAnonymousOrUser)
@@ -9,13 +10,15 @@ export default createRouter()
   .handler(controller.errorHandlers);
 
 async function getHandler(request, response) {
-  const { page = 1, limit = 20, search = "", genre = "", stage = "", tag = "", isfollowing, content_rating, ai_level } = request.query;
+  const { page = 1, limit = 20, search = "", genre = "", stage = "", tag = "", isfollowing, content_rating, ai_level, sort } = request.query;
   const requestUser = request.context.user;
 
   if (isfollowing === "true" && requestUser.id) {
     const games = await game.findFollowedBy(requestUser.id);
     return response.status(200).json(games);
   }
+
+  const productSort = resolveProductSort(sort);
 
   const games = await game.findAll({
     page: Number(page),
@@ -28,6 +31,8 @@ async function getHandler(request, response) {
     tag: typeof tag === "string" ? tag : "",
     contentRating: parseContentRatingFilter(content_rating),
     aiLevel: parseAiLevelFilter(ai_level),
+    // `rating` (padrão) = melhor avaliado primeiro; `recent` = leitura antiga.
+    sort: productSort.field,
   });
   return response.status(200).json(games);
 }

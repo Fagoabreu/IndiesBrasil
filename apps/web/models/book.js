@@ -11,7 +11,7 @@ import { FILTER_NONE } from "lib/productFilters";
  * List / Search
  * ========================================================= */
 
-async function findAll({ page = 1, limit = 20, search = "", book_type = "", stage = "", contentRating = "", aiLevel = "" } = {}) {
+async function findAll({ page = 1, limit = 20, search = "", book_type = "", stage = "", contentRating = "", aiLevel = "", sort = "rating" } = {}) {
   const offset = (page - 1) * limit;
   const filters = [];
   const values = [limit, offset, search, book_type, stage];
@@ -33,6 +33,23 @@ async function findAll({ page = 1, limit = 20, search = "", book_type = "", stag
   }
 
   const filterSql = filters.length ? `AND ${filters.join("\n        AND ")}` : "";
+
+  // Ver `game.findAll`: ordem do catálogo (avaliação → completude → seguidores)
+  // e `recent` para a leitura antiga. Campos básicos de um livro/quadrinho:
+  // capa (enviada ou externa), título, classificação, tipo, uso de IA e resumo.
+  const completeness = `(
+          (CASE WHEN COALESCE(ui.secure_url, b.cover_url_external) IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN b.title IS NOT NULL AND b.title <> '' THEN 1 ELSE 0 END)
+        + (CASE WHEN b.content_rating IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN b.book_type IS NOT NULL AND b.book_type <> '' THEN 1 ELSE 0 END)
+        + (CASE WHEN b.ai_level IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN b.short_description IS NOT NULL OR b.description IS NOT NULL THEN 1 ELSE 0 END)
+      )`;
+
+  const orderBy =
+    sort === "recent"
+      ? "b.created_at DESC, b.id DESC"
+      : `avg_rating DESC NULLS LAST, ${completeness} DESC, follower_count DESC, b.created_at DESC, b.id DESC`;
 
   const result = await database.query({
     text: `
@@ -69,7 +86,7 @@ async function findAll({ page = 1, limit = 20, search = "", book_type = "", stag
             )
         )
       GROUP BY b.id, ui.secure_url, o.name, o.slug, ui_logo.secure_url
-      ORDER BY b.created_at DESC
+      ORDER BY ${orderBy}
       LIMIT $1 OFFSET $2
     `,
     values,

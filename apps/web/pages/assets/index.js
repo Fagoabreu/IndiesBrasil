@@ -8,6 +8,7 @@ import AssetCard from "@/components/Card/AssetCard";
 import StudioPublishNotice from "@/components/Studio/StudioPublishNotice/StudioPublishNotice";
 import { ASSET_GROUPS, groupAssetCategories } from "@/lib/assetGroups";
 import { AI_USAGE_LEVELS, formatAiLevelLabel } from "@/lib/ai-usage";
+import { DEFAULT_PRODUCT_SORT, PRODUCT_SORT_OPTIONS, parseProductSort } from "@/lib/productSort";
 import { pageTitle, SITE_URL } from "@/lib/seo";
 import styles from "./index.module.css";
 
@@ -52,6 +53,9 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
   const category = typeof router.query.category === "string" ? router.query.category : "";
   const free = router.query.free === "true";
   const aiLevel = typeof router.query.ai_level === "string" ? router.query.ai_level : "";
+  // Ordem do catálogo (`lib/productSort.js`). A página é leitura de link: valor
+  // desconhecido cai no padrão, diferente da API, que responde 400.
+  const sort = parseProductSort(router.query.sort)?.field ?? DEFAULT_PRODUCT_SORT.field;
 
   const [assets, setAssets] = useState(initialAssets);
   const [loading, setLoading] = useState(false);
@@ -87,7 +91,7 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
 
     if (skipInitialLoad.current) {
       skipInitialLoad.current = false;
-      if (!group && !category && !free && !debouncedSearch && !aiLevel) return;
+      if (!group && !category && !free && !debouncedSearch && !aiLevel && sort === DEFAULT_PRODUCT_SORT.field) return;
     }
 
     const params = new URLSearchParams({ page: "1", limit: String(LIMIT) });
@@ -96,6 +100,7 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
     if (category) params.set("category", category);
     if (free) params.set("free", "true");
     if (aiLevel) params.set("ai_level", aiLevel);
+    if (sort !== DEFAULT_PRODUCT_SORT.field) params.set("sort", sort);
 
     // `Promise.resolve().then` mantém o `setState` fora do corpo do efeito —
     // `react-hooks/set-state-in-effect` acusa chamada síncrona aqui.
@@ -127,7 +132,7 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
     return () => {
       cancelled = true;
     };
-  }, [group, category, free, debouncedSearch, aiLevel]);
+  }, [group, category, free, debouncedSearch, aiLevel, sort]);
 
   async function loadMore() {
     const nextPage = page + 1;
@@ -137,6 +142,7 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
     if (category) params.set("category", category);
     if (free) params.set("free", "true");
     if (aiLevel) params.set("ai_level", aiLevel);
+    if (sort !== DEFAULT_PRODUCT_SORT.field) params.set("sort", sort);
 
     setLoading(true);
     try {
@@ -241,7 +247,23 @@ export default function AssetsPage({ initialAssets, initialCategories }) {
               </select>
             </label>
 
-            {(group || category || free || search || aiLevel) && (
+            {/* Ordem do catálogo (`lib/productSort.js`); "rating" é o padrão. */}
+            <label className={styles.selectLabel}>
+              Ordenar por
+              <select
+                className={styles.select}
+                value={sort}
+                onChange={(event) => setFilter("sort", event.target.value === DEFAULT_PRODUCT_SORT.field ? "" : event.target.value)}
+              >
+                {PRODUCT_SORT_OPTIONS.map((option) => (
+                  <option key={option.field} value={option.field}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {(group || category || free || search || aiLevel || sort !== DEFAULT_PRODUCT_SORT.field) && (
               <button
                 type="button"
                 className={styles.clearButton}

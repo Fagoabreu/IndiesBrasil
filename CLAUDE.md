@@ -351,6 +351,16 @@ Imagem estatica (nao vem de upload): a arte do site sao DOIS arquivos com o MESM
 - Os filtros valem so na aba "Descubra" (`activeProfession`/`activeTool` sao vazios fora dela): a barra some nas outras abas, e manter o recorte ativo esconderia gente sem explicacao na tela.
 - Testes em `tests/integration/api/v1/users/get.test.js` (bloco "populacao da lista"). Os seeds daquele arquivo precisam de `orchestrator.activateUser`: usuario criado e nunca ativado nao aparece mais na listagem.
 
+## Ordenacao das listagens de produto (jogos, jogos de mesa, quadrinhos, assets)
+
+- `lib/productSort.js` e o registro unico (`rating` | `recent`, rotulos, parser e `resolveProductSort`). As quatro rotas (`/api/v1/games`, `/boardgames`, `/books`, `/assets`) e as quatro listagens usam a mesma lista; so o SQL de cada criterio mora no `findAll` do respectivo model.
+- **O padrao e `rating`** (`?sort=` ausente): `avg_rating DESC NULLS LAST` -> completude do cadastro (quantos campos basicos estao preenchidos) -> seguidores (`likes_count` em assets) -> `created_at DESC` -> `id DESC`. O desempate final por `id` mantem a paginacao estavel quando avaliacao/completude/seguidores empatam.
+- **`?sort=recent` preserva a leitura antiga** (`created_at DESC`); e a unica forma de obter a ordem anterior a mudanca de padrao.
+- `?sort=` desconhecido responde **400** (como `?sort=` em `/membros`): cair no padrao faria `?sort=avaliacao` parecer aplicado. A tela, ao contrario, cai no padrao — la e leitura de link, nao integracao de API.
+- **Completude e escrita inline no `ORDER BY`, nao como coluna do SELECT**: card, API e testes consomem exatamente as colunas de antes. Campos por tipo: jogos = capa, nome, classificacao, genero, uso de IA, plataforma, descricao (7); jogos de mesa = capa, nome, classificacao, categoria, uso de IA, descricao (6); livros = capa (enviada ou externa), titulo, classificacao, tipo, uso de IA, descricao (6); assets = capa, nome, uso de IA, categoria, descricao (5) — asset nao tem classificacao indicativa.
+- O seletor aparece na barra de filtros de cada listagem e vale so na aba Descubra (mesma condicao da busca). Em assets ele e sincronizado com a URL (`?sort=recent`); no padrao, o parametro e omitido.
+- Testes: `tests/unit/lib/productSort.test.js`; integracao em `tests/integration/api/v1/{games,boardgames,books,assets}/index.test.js`. O bloco de ordenacao de games separa as duas ordens de proposito: jogo bem avaliado antigo x jogo novo sem nota — se o padrao ainda fosse `created_at`, o novo viria primeiro e o teste falharia.
+
 ## Classificacao indicativa e monetizacao (ECA Digital)
 
 - A norma citada no codigo e o **ECA Digital (Lei nº 15.211/2025)**, o mesmo nome que o questionario ja usava na descricao. A alcunha antiga **"Lei Felca (PL 412/2022)"** foi removida de tudo que o usuario le: `PL` e projeto de lei, nao lei vigente, e o app citava dois nomes/numeros para a mesma regra. Comentario de migration aplicada nao foi reescrito (arquivo e registro historico); nenhum texto de tela sai de la.

@@ -93,7 +93,7 @@ function moderationCondition(alias = "a") {
  * Leitura
  * ========================================================= */
 
-async function findAll({ page = 1, limit = 20, search = "", category = "", group = "", free = null, aiLevel = "" } = {}) {
+async function findAll({ page = 1, limit = 20, search = "", category = "", group = "", free = null, aiLevel = "", sort = "rating" } = {}) {
   const offset = Math.max(0, (page - 1) * limit);
   const conditions = [moderationCondition("a")];
   const values = [];
@@ -140,13 +140,28 @@ async function findAll({ page = 1, limit = 20, search = "", category = "", group
     conditions.push(`a.ai_level = $${values.length}`);
   }
 
+  // Ordem do catálogo (`lib/productSort.js`). Assets não têm seguidores como
+  // jogos/livros, então o desempate social usa `likes_count`; `avg_rating` já é
+  // `COALESCE(..., 0)`, por isso item sem nota fica para o fim sem `NULLS LAST`.
+  // Campos básicos de um asset: capa, nome, uso de IA, categoria e descrição.
+  const completeness = `(
+      (CASE WHEN ui.secure_url IS NOT NULL THEN 1 ELSE 0 END)
+      + (CASE WHEN a.name IS NOT NULL AND a.name <> '' THEN 1 ELSE 0 END)
+      + (CASE WHEN a.ai_level IS NOT NULL THEN 1 ELSE 0 END)
+      + (CASE WHEN EXISTS (SELECT 1 FROM asset_category_links acl WHERE acl.asset_id = a.id) THEN 1 ELSE 0 END)
+      + (CASE WHEN a.short_description IS NOT NULL OR a.description IS NOT NULL THEN 1 ELSE 0 END)
+    )`;
+
+  const orderBy =
+    sort === "recent" ? "a.created_at DESC, a.id DESC" : `avg_rating DESC, ${completeness} DESC, likes_count DESC, a.created_at DESC, a.id DESC`;
+
   values.push(limit, offset);
 
   const result = await database.query({
     text: `
       ${SELECT_BASE}
       WHERE ${conditions.join("\n        AND ")}
-      ORDER BY a.created_at DESC
+      ORDER BY ${orderBy}
       LIMIT $${values.length - 1} OFFSET $${values.length}
     `,
     values,

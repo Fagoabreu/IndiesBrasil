@@ -45,7 +45,17 @@ export const PLATFORMS = {
  * Leitura
  * ========================================================= */
 
-async function findAll({ page = 1, limit = 20, search = "", genre = "", stage = "", tag = "", contentRating = "", aiLevel = "" } = {}) {
+async function findAll({
+  page = 1,
+  limit = 20,
+  search = "",
+  genre = "",
+  stage = "",
+  tag = "",
+  contentRating = "",
+  aiLevel = "",
+  sort = "rating",
+} = {}) {
   const offset = (page - 1) * limit;
   const filters = [];
   const values = [limit, offset, search, genre, stage, tag];
@@ -67,6 +77,28 @@ async function findAll({ page = 1, limit = 20, search = "", genre = "", stage = 
   }
 
   const filterSql = filters.length ? `AND ${filters.join("\n        AND ")}` : "";
+
+  // Ordem do catálogo (`lib/productSort.js`): melhor avaliado primeiro, com o
+  // quão completo é o cadastro e os seguidores como desempate; `recent` preserva
+  // a leitura antiga (`created_at` desc). A "completude" conta quantos campos
+  // básicos estão preenchidos (capa, nome, classificação, gênero, uso de IA,
+  // plataforma e descrição) e é escrita **inline** — não como coluna do SELECT —
+  // para não mudar a forma da linha que card, API e testes já consomem.
+  const completeness = `(
+          (CASE WHEN ui_cover.secure_url IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN g.name IS NOT NULL AND g.name <> '' THEN 1 ELSE 0 END)
+        + (CASE WHEN g.content_rating IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN EXISTS (SELECT 1 FROM game_genre_links gc WHERE gc.game_id = g.id)
+                  OR NULLIF(g.genre, 'Indefinido') IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN g.ai_level IS NOT NULL THEN 1 ELSE 0 END)
+        + (CASE WHEN EXISTS (SELECT 1 FROM game_platforms gpl WHERE gpl.game_id = g.id) THEN 1 ELSE 0 END)
+        + (CASE WHEN g.short_description IS NOT NULL OR g.description IS NOT NULL THEN 1 ELSE 0 END)
+      )`;
+
+  const orderBy =
+    sort === "recent"
+      ? "g.created_at DESC, g.id DESC"
+      : `avg_rating DESC NULLS LAST, ${completeness} DESC, follower_count DESC, g.created_at DESC, g.id DESC`;
 
   const result = await database.query({
     text: `
@@ -161,7 +193,7 @@ async function findAll({ page = 1, limit = 20, search = "", genre = "", stage = 
         )
       GROUP BY g.id, ui_cover.secure_url, ui_ban.secure_url,
                o.name, o.slug, ui_logo.secure_url
-      ORDER BY g.created_at DESC
+      ORDER BY ${orderBy}
       LIMIT $1 OFFSET $2
     `,
     values,
