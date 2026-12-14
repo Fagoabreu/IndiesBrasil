@@ -16,7 +16,7 @@ import { ogImageSizeFromPreset, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { formatAiLevelName } from "@/lib/ai-usage";
 import { formatDateBR } from "@/lib/dateFormat";
 import { formatBytesPtBr } from "@/lib/bytes";
-import { BUILD_ACCESS, BUILD_STATUS, buildPlatformLabel } from "@/lib/gameBuilds";
+import { BUILD_ACCESS, BUILD_KINDS, BUILD_STATUS, buildPlatformLabel } from "@/lib/gameBuilds";
 import { googlePlayPackageId, storeCtaLabel } from "@/lib/storeLinks";
 import { breadcrumbList, graph, videoGame } from "@/lib/structured-data";
 
@@ -624,7 +624,9 @@ export default function GamePage({ initialGame, siteUrl }) {
                           return (
                             <li key={build.id} className={styles.downloadRow}>
                               <div className={styles.downloadInfo}>
-                                <span className={styles.downloadPlatform}>{buildPlatformLabel(build.platform)}</span>
+                                <span className={styles.downloadPlatform}>
+                                  {build.kind === BUILD_KINDS.demo ? "Demo" : buildPlatformLabel(build.platform)}
+                                </span>
                                 <span className={styles.downloadMeta}>
                                   {build.file_name} · {formatBytesPtBr(build.size_bytes)}
                                   {needsLicense ? " · liberado para quem comprou" : ""}

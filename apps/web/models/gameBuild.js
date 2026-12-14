@@ -4,13 +4,12 @@ import storage from "infra/storage";
 import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "infra/errors";
 import {
   BUILD_ACCESS,
+  BUILD_KINDS,
   BUILD_STATUS,
-  MAX_BUILD_BYTES,
-  MAX_BUILDS_PER_GAME,
-  MAX_WEB_BUILD_BYTES,
   PENDING_BUILD_TTL_HOURS,
   buildStorageKey,
   isDownloadableBuild,
+  maxBuildBytesFor,
   validateBuildInput,
 } from "lib/gameBuilds";
 import {
@@ -94,6 +93,9 @@ function toPublic(row) {
   return {
     id: row.id,
     game_slug: row.game_slug,
+    // `full` = versão completa de uma plataforma; `demo` = demo do jogo. A
+    // distinção é o que a tela usa para escolher o slot do arquivo.
+    kind: row.build_kind || BUILD_KINDS.full,
     platform: row.platform,
     file_name: row.file_name,
     size_bytes: Number(row.size_bytes),
@@ -324,15 +326,6 @@ async function pruneStalePending(gameId) {
   return result.rowCount;
 }
 
-async function countBuilds(gameId) {
-  const result = await database.query({
-    text: `SELECT COUNT(*)::int AS total FROM game_builds WHERE game_id = $1`,
-    values: [gameId],
-  });
-
-  return result.rows[0].total;
-}
-
 /**
  * Arquivos de um jogo, pelo slug.
  *
@@ -364,7 +357,11 @@ async function findByGame(slug, { userId = null } = {}) {
  *
  * O tamanho anunciado é validado aqui (`validateBuildInput`) e **não** é
  * gravado como verdade: quem manda é o `headObject` da confirmação. Anunciar
- * 10 MB e enviar 2 GB não pode depender da boa-fé do formulário.
+ * 10 MB e enviar 1 GiB não pode depender da boa-fé do formulário.
+ *
+ * Não há contagem de arquivos por jogo: o limite é **por slot** (uma versão por
+ * plataforma + uma demo). O envio novo só substitui o anterior na confirmação,
+ * para um upload interrompido não derrubar o build que está no ar.
  *
  * `actor` é `{ userId }` (tela) ou `{ buildTokenGameId }` (CI): as duas provas
  * de permissão são diferentes e vivem em `canManageBuild`.
@@ -384,15 +381,6 @@ async function requestUpload(slug, actor, input = {}) {
 
   await pruneStalePending(gameRow.id);
 
-  const total = await countBuilds(gameRow.id);
-
-  if (total >= MAX_BUILDS_PER_GAME) {
-    throw new ValidationError({
-      message: `Este jogo já tem ${MAX_BUILDS_PER_GAME} arquivos publicados.`,
-      action: "Remova um arquivo antigo antes de enviar outro.",
-    });
-  }
-
   // O id nasce aqui porque ele faz parte da chave do objeto — gerar depois
   // obrigaria um UPDATE só para renomear o caminho no bucket.
   const buildId = randomUUID();
@@ -401,10 +389,10 @@ async function requestUpload(slug, actor, input = {}) {
   const inserted = await database.query({
     text: `
       INSERT INTO game_builds (
-        id, game_id, platform, file_name, storage_key, size_bytes, access, status, created_by,
+        id, game_id, build_kind, platform, file_name, storage_key, size_bytes, access, status, created_by,
         source_tag, source_commit
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `,
     // `created_by` fica nulo quando quem publica é o token: não há sessão, e
@@ -413,6 +401,7 @@ async function requestUpload(slug, actor, input = {}) {
     values: [
       buildId,
       gameRow.id,
+      data.kind,
       data.platform,
       data.file_name,
       storageKey,
@@ -433,9 +422,60 @@ async function requestUpload(slug, actor, input = {}) {
       url: uploadUrl,
       method: "PUT",
       expires_in: STORAGE_UPLOAD_TTL_SECONDS,
-      max_bytes: MAX_BUILD_BYTES,
+      max_bytes: maxBuildBytesFor(data.platform),
     },
   };
+}
+
+/**
+ * Linhas `ready` que um envio confirmado vai substituir.
+ *
+ * Um slot completo é identificado por `(game_id, platform)`; a demo é única por
+ * jogo. Só linha `ready` conta: `pending` é promessa de envio e pode coexistir
+ * com o que está no ar — é justamente isso que deixa o upload novo substituir o
+ * anterior só depois de confirmado.
+ */
+async function findReplacedBuilds(build) {
+  const result = await database.query({
+    text: `
+      SELECT id, game_id, platform, storage_key
+      FROM game_builds
+      WHERE game_id = $1
+        AND id <> $2
+        AND status = $3
+        AND build_kind = $4
+        AND ($4::text = 'demo' OR platform = $5)
+    `,
+    values: [build.game_id, build.id, BUILD_STATUS.ready, build.build_kind, build.platform],
+  });
+
+  return result.rows;
+}
+
+/**
+ * Apaga do bucket os objetos de um build.
+ *
+ * Best-effort: objeto ausente não pode impedir a remoção do registro (a linha
+ * sem objeto é pior que o objeto sem linha). O pacote web vive em objetos
+ * próprios, ao lado do zip — apagar só a `storage_key` deixaria os arquivos do
+ * player no bucket e o cache do manifesto servindo um pacote fantasma.
+ */
+async function purgeBuildStorage(build) {
+  try {
+    await storage.deleteObject(build.storage_key);
+  } catch (error) {
+    console.error("Falha ao remover build do storage", error);
+  }
+
+  if (build.platform === "web") {
+    try {
+      await storage.deletePrefix(webFilesPrefix({ gameId: build.game_id, buildId: build.id }));
+    } catch (error) {
+      console.error("Falha ao remover pacote web do storage", error);
+    }
+
+    manifestCache.delete(build.id);
+  }
 }
 
 /**
@@ -443,6 +483,13 @@ async function requestUpload(slug, actor, input = {}) {
  *
  * Idempotente de propósito: se a resposta da confirmação se perder no caminho,
  * repetir não pode dar erro — o estado desejado (`ready`) já está lá.
+ *
+ * Cada slot guarda **um** arquivo: confirmar um envio novo substitui o build
+ * `ready` do mesmo slot. A troca de linha roda em transação (o índice único
+ * parcial não aceita dois `ready` no mesmo slot), mas só **depois** do
+ * `headObject` — um upload que falhou não pode derrubar o build que está no ar.
+ * Os objetos do substituído saem depois do commit: se a limpeza falhar, o pior
+ * caso é objeto órfão, nunca um jogo sem arquivo.
  */
 async function confirmUpload(buildId, actor) {
   const build = await findRowById(buildId);
@@ -460,7 +507,9 @@ async function confirmUpload(buildId, actor) {
     });
   }
 
-  if (head.size > MAX_BUILD_BYTES) {
+  const maxBytes = maxBuildBytesFor(build.platform);
+
+  if (head.size > maxBytes) {
     // Objeto grande demais não fica no bucket esperando alguém decidir: o
     // espaço já foi pago e a linha nunca vai virar download.
     await storage.deleteObject(build.storage_key).catch((error) => {
@@ -468,21 +517,11 @@ async function confirmUpload(buildId, actor) {
     });
 
     throw new ValidationError({
-      message: "O arquivo enviado passou do limite permitido.",
+      message:
+        build.platform === "web"
+          ? "O pacote web enviado passou do limite para jogar no navegador."
+          : "O arquivo enviado passou do limite permitido para o slot.",
       action: "Envie um pacote menor e confirme de novo.",
-    });
-  }
-
-  // Pacote web tem teto próprio, menor que o do instalador — e é conferido aqui
-  // também, não só no POST: o tamanho anunciado no envio não é o que chegou.
-  if (build.platform === "web" && head.size > MAX_WEB_BUILD_BYTES) {
-    await storage.deleteObject(build.storage_key).catch((error) => {
-      console.error("Falha ao remover pacote web acima do limite", error);
-    });
-
-    throw new ValidationError({
-      message: "O pacote web enviado passou do limite para jogar no navegador.",
-      action: "Envie um build otimizado — o limite do pacote web é menor que o do instalador.",
     });
   }
 
@@ -491,20 +530,40 @@ async function confirmUpload(buildId, actor) {
   // a linha continua `pending` — o estúdio pode reenviar sem lixo no bucket.
   const webPackage = build.platform === "web" ? await extractWebPackage(build) : null;
 
-  const updated = await database.query({
-    text: `
-      UPDATE game_builds
-      SET status = $2,
-          size_bytes = $3,
-          ready_at = now(),
-          updated_at = now(),
-          entry_path = COALESCE($4, entry_path),
-          web_files_count = COALESCE($5::int, web_files_count)
-      WHERE id = $1
-      RETURNING *
-    `,
-    values: [buildId, BUILD_STATUS.ready, head.size, webPackage?.entry_path ?? null, webPackage?.web_files_count ?? null],
+  const replaced = await findReplacedBuilds(build);
+
+  const updated = await database.transaction(async (client) => {
+    // A linha antiga sai **antes** do UPDATE: dois `ready` no mesmo slot violam
+    // o índice único parcial, e a transação garante que a troca é tudo-ou-nada.
+    for (const old of replaced) {
+      await client.query({
+        text: `DELETE FROM reports WHERE target_type = 'game_build' AND target_id = $1::text`,
+        values: [old.id],
+      });
+      await client.query({
+        text: `DELETE FROM moderation_actions WHERE target_type = 'game_build' AND target_id = $1::text`,
+        values: [old.id],
+      });
+      await client.query({ text: `DELETE FROM game_builds WHERE id = $1`, values: [old.id] });
+    }
+
+    return client.query({
+      text: `
+        UPDATE game_builds
+        SET status = $2,
+            size_bytes = $3,
+            ready_at = now(),
+            updated_at = now(),
+            entry_path = COALESCE($4, entry_path),
+            web_files_count = COALESCE($5::int, web_files_count)
+        WHERE id = $1
+        RETURNING *
+      `,
+      values: [buildId, BUILD_STATUS.ready, head.size, webPackage?.entry_path ?? null, webPackage?.web_files_count ?? null],
+    });
   });
+
+  await Promise.all(replaced.map((old) => purgeBuildStorage(old)));
 
   // `RETURNING *` não traz `blocked` (a coluna é derivada de outra tabela), e um
   // envio confirmado depois de já ter sido bloqueado devolveria `blocked: false`
@@ -710,26 +769,7 @@ async function removeBuild(buildId, userId) {
 
   await assertCanManage(build, { userId });
 
-  try {
-    await storage.deleteObject(build.storage_key);
-  } catch (error) {
-    // Objeto ausente não pode travar a remoção do registro: a linha sem objeto
-    // é pior (o download daria erro de storage) do que o objeto sem linha.
-    console.error("Falha ao remover build do storage", error);
-  }
-
-  // O pacote web vive em objetos próprios, ao lado do zip: apagar só a
-  // `storage_key` deixaria arquivos de um jogo que não existe mais no bucket —
-  // e o cache do manifesto servindo um pacote fantasma.
-  if (build.platform === "web") {
-    try {
-      await storage.deletePrefix(webFilesPrefix({ gameId: build.game_id, buildId: build.id }));
-    } catch (error) {
-      console.error("Falha ao remover pacote web do storage", error);
-    }
-
-    manifestCache.delete(build.id);
-  }
+  await purgeBuildStorage(build);
 
   // `target_id` de denúncia e de bloqueio é texto e não tem FK (mesmo caso de
   // `asset.deleteAsset`): sem esta limpeza, a moderação ficaria apontando para

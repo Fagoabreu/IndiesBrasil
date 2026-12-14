@@ -8,10 +8,13 @@ import {
   BUILD_ACCESS,
   BUILD_ACCESS_HINTS,
   BUILD_ACCESS_LABELS,
+  BUILD_KINDS,
+  BUILD_KIND_LABELS,
   BUILD_PLATFORMS,
   BUILD_STATUS,
-  MAX_BUILDS_PER_GAME,
   MAX_BUILD_BYTES,
+  MAX_WEB_BUILD_BYTES,
+  STORAGE_COST_LABEL,
   buildFileExtension,
   buildPlatformLabel,
   getBuildPlatform,
@@ -36,8 +39,76 @@ import styles from "./GameBuildsEditor.module.css";
  * são `type="button"` e o envio é disparado por `onClick`, não por `submit`.
  */
 
-/** `accept` do seletor: as extensões de todas as plataformas, sem repetir. */
-const ACCEPTED_EXTENSIONS = [...new Set(BUILD_PLATFORMS.flatMap((platform) => platform.extensions))].join(",");
+/**
+ * Cartões da tela, na ordem do catálogo: as cinco plataformas completas e a
+ * demo por último. O `key` identifica o slot no estado local — escolher um
+ * arquivo no cartão do Windows não pode mexer no da demo.
+ */
+const SLOT_DEFS = [
+  ...BUILD_PLATFORMS.map((platform) => ({
+    key: `full:${platform.id}`,
+    kind: BUILD_KINDS.full,
+    platform: platform.id,
+    label: platform.label,
+  })),
+  { key: "demo", kind: BUILD_KINDS.demo, platform: null, label: BUILD_KIND_LABELS.demo },
+];
+
+/**
+ * Plataforma da ficha do jogo (`game_platforms`) que corresponde a cada slot.
+ *
+ * A ficha usa os ids do catálogo e chama o pacote web de `browser`; o slot se
+ * chama `web`. O resto tem o mesmo id dos dois lados.
+ */
+const GAME_PLATFORM_OF_SLOT = {
+  windows: "windows",
+  macos: "macos",
+  linux: "linux",
+  android: "android",
+  web: "browser",
+};
+
+/**
+ * Cartões que a tela mostra, dado o que a aba **Informações** declara.
+ *
+ * Sem a ficha carregada (`gamePlatforms` nulo, e não vazio) devolve todos os
+ * slots: esconder uma plataforma por falta de dado faria o estúdio achar que
+ * perdeu o slot, e `[]` é uma resposta legítima — jogo sem plataforma marcada.
+ *
+ * Plataforma fora da ficha desaparece **só quando não há arquivo**: um build já
+ * publicado continua na tela mesmo que a plataforma tenha sido desmarcada,
+ * senão o dono ficaria sem como vê-lo ou removê-lo.
+ *
+ * A demo não depende da ficha — ela é um slot do jogo, não de uma plataforma.
+ */
+export function visibleSlotDefs(gamePlatforms, builds = []) {
+  if (!Array.isArray(gamePlatforms)) return SLOT_DEFS;
+
+  return SLOT_DEFS.filter((slot) => {
+    if (slot.kind === BUILD_KINDS.demo) return true;
+
+    const declared = gamePlatforms.includes(GAME_PLATFORM_OF_SLOT[slot.platform]);
+    return declared || builds.some((build) => build.kind === BUILD_KINDS.full && build.platform === slot.platform);
+  });
+}
+
+/**
+ * Linha de metadados do arquivo: tamanho, data, downloads e procedência.
+ *
+ * Vive fora do JSX porque o mesmo texto aparece no cartão de quem administra e
+ * na lista de quem só visita — duas cópias divergiriam na primeira mudança.
+ */
+function buildMeta(build) {
+  return [
+    formatBytesPtBr(build.size_bytes),
+    build.ready_at ? formatDateBR(build.ready_at) : null,
+    build.downloads_count > 0 ? `${build.downloads_count} ${build.downloads_count === 1 ? "download" : "downloads"}` : null,
+    build.source_tag || null,
+    build.source_commit ? build.source_commit.slice(0, 7) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 /**
  * Receita de CI mostrada na tela: as **três** chamadas que o token autoriza.
@@ -71,22 +142,153 @@ curl -fsS -X POST "$SITE/api/v1/games/$SLUG/builds/$BUILD_ID/confirm" \\
   -H "Authorization: Bearer $TOKEN"`;
 }
 
-export default function GameBuildsEditor({ gameSlug }) {
+/**
+ * Cartão de um slot: o arquivo atual (se houver) e o seletor para enviar outro.
+ *
+ * Componente separado porque o cartão é repetido seis vezes e o formulário da
+ * página não precisa carregar essa marcação no corpo do `return` — o pai cuida
+ * do estado, o cartão cuida do desenho.
+ */
+function BuildSlotCard({
+  slot,
+  selectedFile,
+  isUploading,
+  demoPlatform,
+  onDemoPlatformChange,
+  onFileChange,
+  onUpload,
+  onDelete,
+  deletingId,
+  inputRef,
+}) {
+  const build = slot.build;
+
+  return (
+    <li className={styles.slot}>
+      <div className={styles.slotHeader}>
+        <span className={styles.slotTitle}>{slot.label}</span>
+        <span className={styles.slotLimit}>até {formatBytesPtBr(slot.maxBytes)}</span>
+      </div>
+
+      {build ? (
+        <div className={styles.slotCurrent}>
+          <span className={styles.itemName} title={build.file_name}>
+            {build.file_name}
+          </span>
+          <span className={styles.itemMeta}>{buildMeta(build)}</span>
+
+          <div className={styles.itemTags}>
+            <span
+              className={build.access === BUILD_ACCESS.entitled ? styles.tagPaid : styles.tagFree}
+              title={BUILD_ACCESS_HINTS[build.access] || undefined}
+            >
+              {BUILD_ACCESS_LABELS[build.access] || build.access}
+            </span>
+            {build.status === BUILD_STATUS.pending && <span className={styles.tagPending}>Aguardando confirmação</span>}
+            {build.blocked && <span className={styles.tagBlocked}>Retirado do ar</span>}
+          </div>
+
+          <div className={styles.itemActions}>
+            {build.status === BUILD_STATUS.ready && !build.blocked && (
+              <a className={styles.btnSecondarySmall} href={`/api/v1/builds/${build.id}/download`} target="_blank" rel="noopener noreferrer">
+                Baixar
+              </a>
+            )}
+            <button type="button" className={styles.btnDangerSmall} onClick={() => onDelete(build)} disabled={deletingId === build.id}>
+              {deletingId === build.id ? "Removendo…" : "Remover"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className={styles.slotEmpty}>Nenhum arquivo enviado.</p>
+      )}
+
+      <div className={styles.slotForm}>
+        {slot.kind === BUILD_KINDS.demo && (
+          <label className={styles.field}>
+            <span className={styles.label}>Plataforma da demo</span>
+            <select className={styles.input} value={demoPlatform} onChange={(e) => onDemoPlatformChange(e.target.value)} disabled={isUploading}>
+              {BUILD_PLATFORMS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label className={styles.field}>
+          <span className={styles.label}>{build ? "Substituir por" : "Arquivo"}</span>
+          <input
+            ref={inputRef}
+            type="file"
+            className={styles.fileInput}
+            accept={slot.platformInfo.extensions.join(",")}
+            onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
+            disabled={isUploading}
+          />
+          <span className={styles.hint}>
+            Formatos aceitos: {slot.platformInfo.extensions.join(", ")}
+            {selectedFile ? ` · ${formatBytesPtBr(selectedFile.size)}` : ""}
+          </span>
+        </label>
+
+        <div className={styles.actions}>
+          <button type="button" className={styles.btnPrimary} onClick={onUpload} disabled={isUploading || !selectedFile}>
+            {isUploading ? (
+              <>
+                <Spinner size="small" /> Enviando…
+              </>
+            ) : build ? (
+              "Substituir"
+            ) : (
+              "Enviar"
+            )}
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+BuildSlotCard.propTypes = {
+  slot: PropTypes.shape({
+    kind: PropTypes.string.isRequired,
+    label: PropTypes.string.isRequired,
+    maxBytes: PropTypes.number.isRequired,
+    platformInfo: PropTypes.shape({
+      extensions: PropTypes.arrayOf(PropTypes.string).isRequired,
+    }).isRequired,
+    build: PropTypes.object,
+  }).isRequired,
+  selectedFile: PropTypes.object,
+  isUploading: PropTypes.bool.isRequired,
+  demoPlatform: PropTypes.string.isRequired,
+  onDemoPlatformChange: PropTypes.func.isRequired,
+  onFileChange: PropTypes.func.isRequired,
+  onUpload: PropTypes.func.isRequired,
+  onDelete: PropTypes.func.isRequired,
+  deletingId: PropTypes.string,
+  inputRef: PropTypes.func.isRequired,
+};
+
+export default function GameBuildsEditor({ gameSlug, platforms = null }) {
   const [builds, setBuilds] = useState([]);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadMsg, setLoadMsg] = useState({ type: null, text: "" });
 
-  // Formulário de envio
-  const [platform, setPlatform] = useState(BUILD_PLATFORMS[0].id);
+  // Um slot por plataforma + um de demo. O estado do formulário é por slot:
+  // escolher um arquivo no cartão do Windows não pode mexer no da demo.
   const [access, setAccess] = useState(BUILD_ACCESS.open);
-  const [file, setFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
+  const [filesBySlot, setFilesBySlot] = useState({});
+  const [demoPlatform, setDemoPlatform] = useState(BUILD_PLATFORMS[0].id);
+  const [uploadingSlot, setUploadingSlot] = useState(null);
 
   // Mensagens de envio/remoção em estado próprio: `loadMsg` é sobre a lista.
   const [actionMsg, setActionMsg] = useState({ type: null, text: "" });
   const [deletingId, setDeletingId] = useState(null);
-  const fileInputRef = useRef(null);
+  const fileInputRefs = useRef({});
 
   // Token de build (CI). `issued` guarda o valor em claro — ele existe **uma
   // vez**, na resposta da emissão, e é o único momento em que a tela pode
@@ -115,9 +317,18 @@ export default function GameBuildsEditor({ gameSlug }) {
 
       if (!res.ok) throw new Error(data.message || "Não foi possível carregar os arquivos.");
 
-      setBuilds(Array.isArray(data.builds) ? data.builds : []);
+      const list = Array.isArray(data.builds) ? data.builds : [];
+
+      setBuilds(list);
       setCanManage(Boolean(data.can_manage));
       setLoadMsg({ type: null, text: "" });
+
+      // A demo pode rodar em outra plataforma: o seletor do cartão acompanha o
+      // arquivo publicado, para validar a troca com as extensões certas.
+      const demo =
+        list.find((item) => item.kind === BUILD_KINDS.demo && item.status === BUILD_STATUS.ready) ||
+        list.find((item) => item.kind === BUILD_KINDS.demo);
+      if (demo?.platform) setDemoPlatform(demo.platform);
     } catch (error) {
       setLoadMsg({ type: "error", text: error.message || "Não foi possível carregar os arquivos." });
     } finally {
@@ -169,44 +380,61 @@ export default function GameBuildsEditor({ gameSlug }) {
     })();
   }, [gameSlug, canManage, loadToken]);
 
-  const platformInfo = getBuildPlatform(platform) || BUILD_PLATFORMS[0];
+  /**
+   * Os slots com o arquivo que cada um tem hoje.
+   *
+   * A lista de cartões sai de `visibleSlotDefs`: plataforma que a ficha do jogo
+   * não declara — e que não tem arquivo — não aparece. `full` casa por
+   * plataforma; `demo` é única por jogo, então o cartão mostra a demo
+   * independente da plataforma em que ela roda.
+   */
+  const slots = visibleSlotDefs(platforms, builds).map((slot) => {
+    const platformInfo = getBuildPlatform(slot.kind === BUILD_KINDS.demo ? demoPlatform : slot.platform) || BUILD_PLATFORMS[0];
+    const matchesSlot = (build) => build.kind === slot.kind && (slot.kind === BUILD_KINDS.demo || build.platform === slot.platform);
+
+    return {
+      ...slot,
+      platformInfo,
+      maxBytes: platformInfo.id === "web" ? MAX_WEB_BUILD_BYTES : MAX_BUILD_BYTES,
+      // O arquivo publicado manda: um `pending` de envio abandonado não pode
+      // esconder o build que está no ar.
+      build: builds.find((build) => matchesSlot(build) && build.status === BUILD_STATUS.ready) || builds.find(matchesSlot),
+    };
+  });
 
   /**
    * Primeira peneira, antes de qualquer chamada.
    *
    * A API valida de novo — esta checagem existe só para não gastar um pedido de
-   * URL assinada com um arquivo que já se sabe recusado (`.exe` em Linux, 3 GB
-   * num teto de 2 GB). A mensagem é a mesma que a API daria, para a tela não
+   * URL assinada com um arquivo que já se sabe recusado (`.exe` em Linux, 2 GiB
+   * num slot de 1 GiB). A mensagem é a mesma que a API daria, para a tela não
    * passar a contar outra versão da regra.
    */
-  function selectionProblem(selectedFile) {
+  function selectionProblem(slot, selectedFile) {
     if (!selectedFile) return "Escolha o arquivo do jogo.";
 
     const extension = buildFileExtension(selectedFile.name);
 
-    if (!extension || !platformInfo.extensions.includes(extension)) {
-      return `Para ${platformInfo.label}, o arquivo precisa ser ${platformInfo.extensions.join(", ")}.`;
+    if (!extension || !slot.platformInfo.extensions.includes(extension)) {
+      return `Para ${slot.platformInfo.label}, o arquivo precisa ser ${slot.platformInfo.extensions.join(", ")}.`;
     }
 
-    if (selectedFile.size > MAX_BUILD_BYTES) {
-      return `O arquivo tem ${formatBytesPtBr(selectedFile.size)} e o limite por arquivo é ${formatBytesPtBr(MAX_BUILD_BYTES)}.`;
-    }
-
-    if (builds.length >= MAX_BUILDS_PER_GAME) {
-      return `Este jogo já tem ${MAX_BUILDS_PER_GAME} arquivos. Remova um antes de enviar outro.`;
+    if (selectedFile.size > slot.maxBytes) {
+      return `O arquivo tem ${formatBytesPtBr(selectedFile.size)} e o limite deste espaço é ${formatBytesPtBr(slot.maxBytes)}.`;
     }
 
     return null;
   }
 
   /** Passo 1: cria a linha `pending` e devolve a URL de envio. */
-  async function prepareUpload(selectedFile) {
+  async function prepareUpload(slot, selectedFile) {
     const res = await fetch(`/api/v1/games/${encodeURIComponent(gameSlug)}/builds`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({
-        platform,
+        kind: slot.kind,
+        platform: slot.platformInfo.id,
         file_name: selectedFile.name,
         size_bytes: selectedFile.size,
         access,
@@ -247,10 +475,11 @@ export default function GameBuildsEditor({ gameSlug }) {
     return data;
   }
 
-  async function handleUpload() {
-    if (uploading) return;
+  async function handleUpload(slot) {
+    if (uploadingSlot) return;
 
-    const problem = selectionProblem(file);
+    const selectedFile = filesBySlot[slot.key] ?? null;
+    const problem = selectionProblem(slot, selectedFile);
 
     if (problem) {
       setActionMsg({ type: "error", text: problem });
@@ -258,20 +487,20 @@ export default function GameBuildsEditor({ gameSlug }) {
     }
 
     setActionMsg({ type: null, text: "" });
-    setUploading(true);
+    setUploadingSlot(slot.key);
 
     try {
-      const prepared = await prepareUpload(file);
-      await putFile(prepared.upload, file);
+      const prepared = await prepareUpload(slot, selectedFile);
+      await putFile(prepared.upload, selectedFile);
       const confirmed = await confirmUpload(prepared.build.id);
 
       setActionMsg({
         type: "success",
-        text: `"${confirmed.file_name}" publicado e liberado para download.`,
+        text: `"${confirmed.file_name}" publicado em ${slot.label}.`,
       });
 
-      setFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setFilesBySlot((prev) => ({ ...prev, [slot.key]: null }));
+      if (fileInputRefs.current[slot.key]) fileInputRefs.current[slot.key].value = "";
       await loadBuilds();
     } catch (error) {
       setActionMsg({ type: "error", text: error.message || "Não foi possível publicar o arquivo." });
@@ -279,7 +508,7 @@ export default function GameBuildsEditor({ gameSlug }) {
       // em vez de deixar a lista com a impressão de que nada aconteceu.
       await loadBuilds();
     } finally {
-      setUploading(false);
+      setUploadingSlot(null);
     }
   }
 
@@ -389,9 +618,10 @@ export default function GameBuildsEditor({ gameSlug }) {
       <div className={styles.header}>
         <h3 className={styles.title}>Arquivos do jogo</h3>
         <p className={styles.hint}>
-          O pacote vai direto do navegador para o storage. Até {MAX_BUILDS_PER_GAME} arquivos por jogo, com no máximo{" "}
-          {formatBytesPtBr(MAX_BUILD_BYTES)} cada.
+          Um arquivo por plataforma e um de demo, até {formatBytesPtBr(MAX_BUILD_BYTES)} cada — o pacote web, que roda no navegador, tem limite de{" "}
+          {formatBytesPtBr(MAX_WEB_BUILD_BYTES)}. Reenviar substitui o arquivo anterior do mesmo espaço.
         </p>
+        <p className={styles.cost}>Armazenamento: {STORAGE_COST_LABEL}.</p>
       </div>
 
       {loading ? (
@@ -402,139 +632,87 @@ export default function GameBuildsEditor({ gameSlug }) {
         <>
           {loadMsg.text && <StatusMessageComponent type={loadMsg.type} message={loadMsg.text} />}
 
-          {builds.length === 0 ? (
-            <p className={styles.empty}>Nenhum arquivo publicado ainda.</p>
-          ) : (
-            <ul className={styles.list}>
-              {builds.map((build) => (
-                <li key={build.id} className={styles.listItem}>
-                  <div className={styles.itemRow}>
-                    <div className={styles.itemMain}>
-                      <span className={styles.itemName} title={build.file_name}>
-                        {build.file_name}
-                      </span>
-                      <span className={styles.itemMeta}>
-                        {buildPlatformLabel(build.platform)} · {formatBytesPtBr(build.size_bytes)}
-                        {build.ready_at ? ` · ${formatDateBR(build.ready_at)}` : ""}
-                        {build.downloads_count > 0 ? ` · ${build.downloads_count} ${build.downloads_count === 1 ? "download" : "downloads"}` : ""}
-                        {/* Procedência da esteira: é o que diz "este zip saiu da
-                            tag v1.2.0", sem o servidor conferir contra o Git. */}
-                        {build.source_tag ? ` · ${build.source_tag}` : ""}
-                        {build.source_commit ? ` · ${build.source_commit.slice(0, 7)}` : ""}
-                      </span>
-                    </div>
-
-                    <div className={styles.itemTags}>
-                      <span
-                        className={build.access === BUILD_ACCESS.entitled ? styles.tagPaid : styles.tagFree}
-                        title={BUILD_ACCESS_HINTS[build.access] || undefined}
-                      >
-                        {BUILD_ACCESS_LABELS[build.access] || build.access}
-                      </span>
-                      {build.status === BUILD_STATUS.pending && <span className={styles.tagPending}>Aguardando confirmação</span>}
-                      {/* Bloqueado pela moderação: a linha continua na lista de
-                          quem administra o jogo, com o motivo explícito, mas o
-                          arquivo não é servido para ninguém. */}
-                      {build.blocked && <span className={styles.tagBlocked}>Retirado do ar</span>}
-                    </div>
-
-                    <div className={styles.itemActions}>
-                      {build.status === BUILD_STATUS.ready && !build.blocked && (
-                        <a
-                          className={styles.btnSecondarySmall}
-                          href={`/api/v1/builds/${build.id}/download`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Baixar
-                        </a>
-                      )}
-                      {canManage && (
-                        <button
-                          type="button"
-                          className={styles.btnDangerSmall}
-                          onClick={() => handleDelete(build)}
-                          disabled={deletingId === build.id}
-                        >
-                          {deletingId === build.id ? "Removendo…" : "Remover"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {actionMsg.text && <StatusMessageComponent type={actionMsg.type} message={actionMsg.text} />}
-
           {canManage ? (
-            <div className={styles.form}>
-              <p className={styles.formTitle}>Publicar novo arquivo</p>
+            <>
+              {actionMsg.text && <StatusMessageComponent type={actionMsg.type} message={actionMsg.text} />}
 
-              <div className={styles.grid}>
-                <label className={styles.field}>
-                  <span className={styles.label}>Plataforma</span>
-                  <select className={styles.input} value={platform} onChange={(e) => setPlatform(e.target.value)}>
-                    {BUILD_PLATFORMS.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <label className={styles.accessField}>
+                <span className={styles.label}>Quem pode baixar os arquivos</span>
+                <select className={styles.input} value={access} onChange={(e) => setAccess(e.target.value)}>
+                  {Object.values(BUILD_ACCESS).map((value) => (
+                    <option key={value} value={value}>
+                      {BUILD_ACCESS_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+                {/* O aviso muda com a escolha: "só quem comprou" depende de
+                    existir licença registrada, e isso não é óbvio na tela. */}
+                <span className={styles.hint}>{BUILD_ACCESS_HINTS[access]}</span>
+              </label>
 
-                <label className={styles.field}>
-                  <span className={styles.label}>Quem pode baixar</span>
-                  <select className={styles.input} value={access} onChange={(e) => setAccess(e.target.value)}>
-                    {Object.values(BUILD_ACCESS).map((value) => (
-                      <option key={value} value={value}>
-                        {BUILD_ACCESS_LABELS[value]}
-                      </option>
-                    ))}
-                  </select>
-                  {/* O aviso muda com a escolha: "só quem comprou" depende de
-                      existir licença registrada, e isso não é óbvio na tela. */}
-                  <span className={styles.hint}>{BUILD_ACCESS_HINTS[access]}</span>
-                </label>
-
-                <label className={`${styles.field} ${styles.fieldWide}`}>
-                  <span className={styles.label}>Arquivo</span>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    className={styles.fileInput}
-                    accept={ACCEPTED_EXTENSIONS}
-                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                    disabled={uploading}
+              <ul className={styles.slots}>
+                {slots.map((slot) => (
+                  <BuildSlotCard
+                    key={slot.key}
+                    slot={slot}
+                    selectedFile={filesBySlot[slot.key] ?? null}
+                    isUploading={uploadingSlot === slot.key}
+                    demoPlatform={demoPlatform}
+                    onDemoPlatformChange={setDemoPlatform}
+                    onFileChange={(file) => setFilesBySlot((prev) => ({ ...prev, [slot.key]: file }))}
+                    onUpload={() => handleUpload(slot)}
+                    onDelete={handleDelete}
+                    deletingId={deletingId}
+                    inputRef={(element) => {
+                      fileInputRefs.current[slot.key] = element;
+                    }}
                   />
-                  <span className={styles.hint}>
-                    Formatos aceitos: {platformInfo.extensions.join(", ")}
-                    {file ? ` · ${formatBytesPtBr(file.size)}` : ""}
-                  </span>
-                </label>
-              </div>
-
-              <div className={styles.actions}>
-                <button type="button" className={styles.btnPrimary} onClick={handleUpload} disabled={uploading || !file}>
-                  {uploading ? (
-                    <>
-                      <Spinner size="small" /> Enviando…
-                    </>
-                  ) : (
-                    "Publicar arquivo"
-                  )}
-                </button>
-              </div>
-            </div>
+                ))}
+              </ul>
+            </>
           ) : (
-            <p className={styles.hint}>Só quem administra o jogo pode publicar ou remover arquivos.</p>
+            <>
+              {builds.length === 0 ? (
+                <p className={styles.empty}>Nenhum arquivo publicado ainda.</p>
+              ) : (
+                <ul className={styles.list}>
+                  {builds.map((build) => (
+                    <li key={build.id} className={styles.listItem}>
+                      <div className={styles.itemRow}>
+                        <div className={styles.itemMain}>
+                          <span className={styles.itemName} title={build.file_name}>
+                            {build.file_name}
+                          </span>
+                          <span className={styles.itemMeta}>
+                            {build.kind === BUILD_KINDS.demo ? "Demo" : buildPlatformLabel(build.platform)} · {formatBytesPtBr(build.size_bytes)}
+                            {build.ready_at ? ` · ${formatDateBR(build.ready_at)}` : ""}
+                          </span>
+                        </div>
+                        <div className={styles.itemActions}>
+                          {build.status === BUILD_STATUS.ready && !build.blocked && (
+                            <a
+                              className={styles.btnSecondarySmall}
+                              href={`/api/v1/builds/${build.id}/download`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Baixar
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className={styles.hint}>Só quem administra o jogo pode publicar ou remover arquivos.</p>
+            </>
           )}
 
           {/*
-            Token de build: a mesma publicação, sem navegador. Fica depois do
-            formulário porque é o caminho alternativo — quem arrasta um zip na
-            tela não precisa dele, e quem tem esteira não quer arrastar nada.
+            Token de build: a mesma publicação, sem navegador. Fica depois dos
+            cartões porque é o caminho alternativo — quem arrasta um zip na tela
+            não precisa dele, e quem tem esteira não quer arrastar nada.
           */}
           {canManage && (
             <div className={styles.token}>
@@ -587,4 +765,10 @@ export default function GameBuildsEditor({ gameSlug }) {
 GameBuildsEditor.propTypes = {
   /** Slug do jogo dono dos arquivos (`games.slug`). */
   gameSlug: PropTypes.string.isRequired,
+  /**
+   * Plataformas que a aba **Informações** declara (`game_platforms`), com os ids
+   * do catálogo (`browser`, e não `web`). Nulo enquanto a ficha não carregou —
+   * nesse caso todos os slots aparecem.
+   */
+  platforms: PropTypes.arrayOf(PropTypes.string),
 };

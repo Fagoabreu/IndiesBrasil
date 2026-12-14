@@ -17,13 +17,12 @@ import { STORAGE_DOWNLOAD_TTL_SECONDS, STORAGE_UPLOAD_TTL_SECONDS } from "lib/st
  * roadmap manda decidir antes do primeiro upload de binário é justamente essa
  * — "um jogo de 300 MB baixado mil vezes são 300 GB" é a linha que decide se a
  * plataforma pode hospedar. Com R2 a variável que sobra é armazenamento
- * (GB/mês) e operações, e o teto por arquivo e por jogo vive em
- * `lib/gameBuilds.js`.
+ * (GB/mês) e operações, e o teto por slot vive em `lib/gameBuilds.js`.
  *
  * ## O navegador fala direto com o bucket
  *
  * `createUploadUrl`/`createDownloadUrl` devolvem URL **pré-assinada**: o
- * arquivo não passa pelo Next. Isso é o desenho, não um atalho — 2 GB
+ * arquivo não passa pelo Next. Isso é o desenho, não um atalho — 1 GiB
  * atravessando uma função serverless (ou o VPS) custaria memória, tempo de
  * execução e a mesma banda que o R2 não cobra.
  *

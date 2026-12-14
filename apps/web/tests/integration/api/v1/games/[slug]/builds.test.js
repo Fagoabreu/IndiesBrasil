@@ -147,27 +147,62 @@ describe("Publicação de arquivo de jogo", () => {
     expect((await response.json()).message).toMatch(/Windows/);
   });
 
-  test("Respeita o teto de arquivos por jogo", async () => {
-    const cappedGame = await createOwnedGame(owner.user.id, "Jogo Cheio De Builds");
+  test("Reenviar na mesma plataforma substitui o arquivo do slot", async () => {
+    const slotGame = await createOwnedGame(owner.user.id, "Jogo Com Slot");
 
-    for (let index = 0; index < 4; index += 1) {
-      const response = await postBuild(cappedGame.slug, owner.sessionToken, {
-        platform: "linux",
-        file_name: `Build-${index}.zip`,
-        size_bytes: 10,
-      });
-
-      expect(response.status).toBe(201);
-    }
-
-    const overflow = await postBuild(cappedGame.slug, owner.sessionToken, {
-      platform: "linux",
-      file_name: "Build-5.zip",
-      size_bytes: 10,
+    const first = await publishReadyBuild(slotGame.slug, owner.sessionToken, {
+      platform: "windows",
+      file_name: "Slot-v1.zip",
     });
 
-    expect(overflow.status).toBe(400);
-    expect((await overflow.json()).message).toMatch(/4 arquivos/);
+    const second = await publishReadyBuild(slotGame.slug, owner.sessionToken, {
+      platform: "windows",
+      file_name: "Slot-v2.zip",
+    });
+
+    const body = await (await listBuilds(slotGame.slug)).json();
+
+    expect(body.builds).toHaveLength(1);
+    expect(body.builds[0].id).toBe(second.id);
+    expect(body.builds[0].kind).toBe("full");
+    // O build antigo não fica baixável: o slot guarda um arquivo só.
+    expect(body.builds.find((build) => build.id === first.id)).toBeUndefined();
+  });
+
+  test("Demo e versão completa ocupam slots separados", async () => {
+    const demoGame = await createOwnedGame(owner.user.id, "Jogo Com Demo");
+
+    const full = await publishReadyBuild(demoGame.slug, owner.sessionToken, {
+      platform: "windows",
+      file_name: "Completo.zip",
+    });
+
+    const demo = await publishReadyBuild(demoGame.slug, owner.sessionToken, {
+      platform: "windows",
+      file_name: "Demo.zip",
+      kind: "demo",
+    });
+
+    const firstList = await (await listBuilds(demoGame.slug)).json();
+
+    expect(firstList.builds).toHaveLength(2);
+    expect(firstList.builds.map((build) => build.kind).sort()).toEqual(["demo", "full"]);
+
+    // Reenviar a demo troca só ela: o pacote completo continua no ar.
+    const demo2 = await publishReadyBuild(demoGame.slug, owner.sessionToken, {
+      platform: "windows",
+      file_name: "Demo-v2.zip",
+      kind: "demo",
+    });
+
+    const secondList = await (await listBuilds(demoGame.slug)).json();
+    const demoBuild = secondList.builds.find((build) => build.kind === "demo");
+    const fullBuild = secondList.builds.find((build) => build.kind === "full");
+
+    expect(secondList.builds).toHaveLength(2);
+    expect(demoBuild.id).toBe(demo2.id);
+    expect(demoBuild.id).not.toBe(demo.id);
+    expect(fullBuild.id).toBe(full.id);
   });
 
   test("Apagar arquivo de jogo alheio é proibido", async () => {

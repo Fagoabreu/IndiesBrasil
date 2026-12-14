@@ -53,7 +53,7 @@ Portal da comunidade de desenvolvedores indie brasileiros. Plataforma web com fe
 
 ### Arquivos de jogo (builds)
 
-- **Instalador por plataforma** (Windows, macOS, Linux, Android e pacote web) publicado pelo estúdio no jogo, com teto de **2 GB por arquivo** e **4 arquivos por jogo**.
+- **Um slot por plataforma** (Windows, macOS, Linux, Android e pacote web) mais **um slot de demo**, cada um com teto de **1 GB**. Reenviar substitui o arquivo anterior do slot; o pacote web fica em 100 MB por rodar no navegador. O custo de **US$ 0,0185 por GB/mês** aparece para o estúdio.
 - **Upload e download direto do bucket** (Cloudflare R2) por URL assinada: o servidor confirma o objeto e grava o tamanho real, mas nunca transporta o binário.
 - **Download livre ou por licença**: arquivo `open` baixa para qualquer visitante; arquivo `entitled` exige licença (`game_entitlements`), concedida na mesma transação que marca o pedido como **Pago** e revogável.
 

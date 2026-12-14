@@ -14,15 +14,18 @@ import { formatBytesPtBr } from "./bytes";
  * `infra/storage/*`; quem fala com o banco é `models/gameBuild.js`. Assim o
  * teste das regras roda sem Docker, sem credencial de nuvem e sem migration.
  *
- * ## O teto de tamanho é decisão de produto, não detalhe técnico
+ * ## Um slot por plataforma, não uma pilha de arquivos
  *
  * O primeiro risco escrito no roadmap é que **banda cresce com o sucesso**: um
  * jogo de 300 MB baixado mil vezes é 300 GB de egress. Com R2 o custo de saída
  * sai da conta, mas o **armazenamento** continua sendo pago por GB/mês e o
- * arquivo publicado fica lá indefinidamente. Por isso o teto é por arquivo
- * (`MAX_BUILD_BYTES`) **e** por jogo (`MAX_BUILDS_PER_GAME`): o pior caso por
- * obra fica conhecido e cabe numa frase — 4 arquivos de no máximo 2 GB, ou
- * seja, 8 GB por jogo.
+ * arquivo publicado fica lá indefinidamente. Por isso o desenho não é "quantos
+ * arquivos couberem": cada plataforma tem **um** slot (`windows`, `macos`,
+ * `linux`, `android`, `web`) e o jogo tem **um** slot de demo. Um envio novo
+ * substitui o anterior do mesmo slot em vez de somar, e o pior caso por obra
+ * fica conhecido — 5 pacotes completos + 1 demo, cada um até `MAX_BUILD_BYTES`
+ * (1 GiB). O custo de armazenamento é mostrado ao estúdio em
+ * `STORAGE_COST_LABEL`.
  */
 
 /** Plataformas com build, com as extensões que cada uma aceita. */
@@ -69,15 +72,21 @@ export const BUILD_STATUS = Object.freeze({
   ready: "ready",
 });
 
-/** Teto por arquivo: 2 GB. */
-export const MAX_BUILD_BYTES = 2 * 1024 ** 3;
+/**
+ * Teto por arquivo — e, portanto, por slot: 1 GiB.
+ *
+ * O limite é do **slot**, não da conta: cada plataforma tem um espaço só, e
+ * reenviar substitui o pacote anterior. Assim o pior caso por jogo é previsível
+ * (5 pacotes completos + 1 demo) e o número cabe numa frase para o estúdio.
+ */
+export const MAX_BUILD_BYTES = 1 * 1024 ** 3;
 
 /**
  * Teto do pacote `web`: 100 MB.
  *
  * Um build web não é um instalador: ele é **baixado de novo** a cada partida, no
  * navegador de quem está jogando, e 300 MB de WASM num 4G é um jogo que ninguém
- * abre. Baixar o teto de 2 GB para 100 MB aqui é o que impede publicar um pacote
+ * abre. Baixar o teto de 1 GiB para 100 MB aqui é o que impede publicar um pacote
  * que tecnicamente sobe e na prática não roda.
  *
  * O número também protege o servidor: na confirmação do envio o zip é aberto
@@ -86,8 +95,33 @@ export const MAX_BUILD_BYTES = 2 * 1024 ** 3;
  */
 export const MAX_WEB_BUILD_BYTES = 100 * 1024 ** 2;
 
-/** Teto por jogo: 4 arquivos (8 GB no pior caso, ver o comentário do topo). */
-export const MAX_BUILDS_PER_GAME = 4;
+/**
+ * Tipos de arquivo: a **versão completa** de uma plataforma ou a **demo**.
+ *
+ * A demo ocupa um slot próprio, separado das cinco plataformas: um jogo pode ter
+ * a demo e o jogo completo ao mesmo tempo, e reenviar a demo não toca nos
+ * pacotes completos.
+ */
+export const BUILD_KINDS = Object.freeze({
+  full: "full",
+  demo: "demo",
+});
+
+export const BUILD_KIND_LABELS = Object.freeze({
+  full: "Versão completa",
+  demo: "Demo",
+});
+
+/**
+ * Custo de referência do armazenamento, por GB e por mês.
+ *
+ * É o número do R2 e existe para o estúdio **ver o preço** do espaço que ocupa,
+ * em vez de descobrir depois. A tela mostra `STORAGE_COST_LABEL`; a constante
+ * numérica fica para quem um dia for calcular a conta por jogo.
+ */
+export const STORAGE_COST_PER_GB_MONTH_USD = 0.0185;
+
+export const STORAGE_COST_LABEL = "US$ 0,0185 por GB/mês";
 
 /**
  * Envio que nunca foi confirmado vira lixo no bucket. A linha `pending` é
@@ -122,6 +156,22 @@ export function getBuildPlatform(value) {
 /** Rótulo legível da plataforma; devolve o id cru quando desconhecido. */
 export function buildPlatformLabel(value) {
   return getBuildPlatform(value)?.label || String(value || "");
+}
+
+/** O tipo informado é `full` ou `demo`? */
+export function isBuildKind(value) {
+  return Object.values(BUILD_KINDS).includes(String(value));
+}
+
+/**
+ * Teto do arquivo para a plataforma informada.
+ *
+ * O pacote `web` tem teto próprio, menor: ele é aberto em memória na confirmação
+ * e baixado de novo a cada partida (`MAX_WEB_BUILD_BYTES`). Todo o resto — demo
+ * inclusive — usa o teto do slot.
+ */
+export function maxBuildBytesFor(platform) {
+  return platform === "web" ? MAX_WEB_BUILD_BYTES : MAX_BUILD_BYTES;
 }
 
 /**
@@ -225,10 +275,19 @@ export function sanitizeSourceCommit(value) {
  * A validação roda **antes** de qualquer escrita: recusar depois do INSERT
  * deixaria um `pending` órfão para cada formulário errado.
  *
- * @param {{platform?: string, file_name?: string, size_bytes?: number|string, access?: string, source_tag?: string, source_commit?: string}} input
- * @returns {{platform: string, file_name: string, size_bytes: number, access: string, source_tag: string|null, source_commit: string|null}}
+ * @param {{kind?: string, platform?: string, file_name?: string, size_bytes?: number|string, access?: string, source_tag?: string, source_commit?: string}} input
+ * @returns {{kind: string, platform: string, file_name: string, size_bytes: number, access: string, source_tag: string|null, source_commit: string|null}}
  */
 export function validateBuildInput(input = {}) {
+  const kind = String(input.kind ?? BUILD_KINDS.full).trim() || BUILD_KINDS.full;
+
+  if (!isBuildKind(kind)) {
+    throw new ValidationError({
+      message: "Tipo de arquivo inválido.",
+      action: `Tipos aceitos: ${Object.values(BUILD_KIND_LABELS).join(" ou ")}.`,
+    });
+  }
+
   const platform = String(input.platform ?? "").trim();
 
   if (!isBuildPlatform(platform)) {
@@ -266,16 +325,18 @@ export function validateBuildInput(input = {}) {
     });
   }
 
+  const maxBytes = maxBuildBytesFor(platform);
+
   if (sizeBytes > MAX_BUILD_BYTES) {
     throw new ValidationError({
-      message: `O arquivo tem ${formatBytesPtBr(sizeBytes)} e o limite por arquivo é ${formatBytesPtBr(MAX_BUILD_BYTES)}.`,
+      message: `O arquivo tem ${formatBytesPtBr(sizeBytes)} e o limite por slot é ${formatBytesPtBr(MAX_BUILD_BYTES)}.`,
       action: "Divida o pacote ou envie uma versão menor.",
     });
   }
 
   // Pacote web tem teto próprio, e menor: ele é baixado a cada partida e aberto
   // no servidor na confirmação (`MAX_WEB_BUILD_BYTES`).
-  if (platform === "web" && sizeBytes > MAX_WEB_BUILD_BYTES) {
+  if (sizeBytes > maxBytes) {
     throw new ValidationError({
       message: `O pacote web tem ${formatBytesPtBr(sizeBytes)} e o limite para jogar no navegador é ${formatBytesPtBr(MAX_WEB_BUILD_BYTES)}.`,
       action: "Publique o build otimizado, ou envie a versão de desktop na plataforma certa.",
@@ -292,6 +353,7 @@ export function validateBuildInput(input = {}) {
   }
 
   return {
+    kind,
     platform,
     file_name: fileName,
     size_bytes: Math.trunc(sizeBytes),

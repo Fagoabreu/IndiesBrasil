@@ -24,6 +24,7 @@ import ContactValueFields from "@/components/Portfolio/Contatos/ContactValueFiel
 import ContatoItem from "@/components/Portfolio/Contatos/ContatoItem";
 import StatusMessageComponent from "@/components/StatusMessage/StatusMessageComponent";
 import ImageUploader from "@/components/ImageTools/ImageUploader/ImageUploader";
+import ContentRatingBadge from "@/components/ContentRatingBadge";
 import ContentRatingModal from "@/components/ContentRatingModal";
 import AiUsageBadge from "@/components/AiUsageBadge";
 import AiUsageModal from "@/components/AiUsageModal";
@@ -2265,6 +2266,12 @@ export default function ConfiguracoesPage() {
                         {g.name}
                       </Link>
                       <span className={styles.gameStageBadge}>{STAGE_LABELS[g.stage] ?? g.stage}</span>
+                      {/* Faixa etária ao lado do nível de IA: os dois selos são
+                          resultado de um "Classificar" desta mesma linha e o
+                          valor exibido é o que a API gravou — `handleRatingClose`
+                          recarrega a lista depois do salvamento. Sem esta tag o
+                          dono só descobria a faixa abrindo a ficha publicada. */}
+                      <ContentRatingBadge rating={g.content_rating} size="sm" inline />
                       <AiUsageBadge level={g.ai_level} size="sm" />
                       <button
                         type="button"
@@ -2752,8 +2759,16 @@ export default function ConfiguracoesPage() {
                               o HTML do SSR, e a hidratação divergiria. O envio
                               tem fluxo próprio — pedir URL, `PUT` no bucket,
                               confirmar.
+
+                              `platforms` vem do formulário da aba
+                              **Informações**: ali estão as plataformas do jogo, e
+                              o cartão de uma plataforma sem arquivo e fora da
+                              ficha não aparece. É o estado do formulário (e não o
+                              salvo) porque marcar a plataforma e trocar de aba já
+                              deve mostrar o slot — salvar continua sendo o que
+                              publica a mudança na ficha.
                             */}
-                            {activeGameTab === "builds" && <GameBuildsEditor gameSlug={g.slug} />}
+                            {activeGameTab === "builds" && <GameBuildsEditor gameSlug={g.slug} platforms={editGameForm.platforms} />}
 
                             {editGameMsg.text && <StatusMessageComponent type={editGameMsg.type} message={editGameMsg.text} />}
 
@@ -2856,6 +2871,7 @@ export default function ConfiguracoesPage() {
                       </Link>
                       <span className={styles.gameStageBadge}>{BG_STAGE_LABELS[bg.stage] ?? bg.stage}</span>
                       <span className={styles.gameStageBadge}>{BG_CATEGORY_LABELS[bg.category] ?? bg.category}</span>
+                      <ContentRatingBadge rating={bg.content_rating} size="sm" inline />
                       <AiUsageBadge level={bg.ai_level} size="sm" />
                       <button
                         type="button"
@@ -3375,6 +3391,7 @@ export default function ConfiguracoesPage() {
                       </Link>
                       <span className={styles.gameStageBadge}>{BOOK_STAGE_LABELS[bk.stage] ?? bk.stage}</span>
                       <span className={styles.gameStageBadge}>{BOOK_TYPE_LABELS[bk.book_type] ?? bk.book_type}</span>
+                      <ContentRatingBadge rating={bk.content_rating} size="sm" inline />
                       <AiUsageBadge level={bk.ai_level} size="sm" />
                       <button
                         type="button"

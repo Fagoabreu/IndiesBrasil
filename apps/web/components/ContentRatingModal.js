@@ -19,6 +19,30 @@ import styles from "./ContentRatingModal.module.css";
  *   onClose     — (ratingInfo | null) => void
  */
 
+/**
+ * Converte as escolhas da tela nas respostas que a API calcula.
+ *
+ * O estado do modal guarda o **índice** da opção, não o valor: duas opções da
+ * mesma pergunta podem valer o mesmo (`m_lootboxes` tem "não há lootboxes" e
+ * "lootboxes cosméticas gratuitas" ambas em `L`). Comparar pelo valor marcava as
+ * duas ao mesmo tempo — e ainda repetia a `key` no React. O índice distingue a
+ * escolha; o valor é reconstruído aqui, no contrato que o cálculo já espera.
+ */
+export function answersFromPicks(questionnaire, picks) {
+  const answers = {};
+
+  for (const section of questionnaire.sections) {
+    for (const question of section.questions) {
+      const index = picks[question.id];
+      const option = question.options[index];
+
+      if (option) answers[question.id] = option.value;
+    }
+  }
+
+  return answers;
+}
+
 export default function ContentRatingModal({ type, itemName, onClose }) {
   const [questionnaire, setQuestionnaire] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,7 +50,9 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
 
   // Navegação
   const [sectionIndex, setSectionIndex] = useState(0);
-  const [answers, setAnswers] = useState({});
+  // `questionId` → índice da opção escolhida. Índice, e não valor: ver
+  // `answersFromPicks`.
+  const [picks, setPicks] = useState({});
 
   // Resultado
   const [result, setResult] = useState(null);
@@ -56,8 +82,8 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
   }, [type]);
 
   // Handlers
-  function selectAnswer(questionId, value) {
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+  function selectAnswer(questionId, optionIndex) {
+    setPicks((prev) => ({ ...prev, [questionId]: optionIndex }));
   }
 
   function goNext() {
@@ -75,6 +101,8 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
   }
 
   async function submitCalculation() {
+    if (!questionnaire) return;
+
     setLoading(true);
     setError(null);
     try {
@@ -82,7 +110,7 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ action: "calculate", type, answers }),
+        body: JSON.stringify({ action: "calculate", type, answers: answersFromPicks(questionnaire, picks) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Erro ao calcular classificação.");
@@ -269,7 +297,7 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
 
   const section = questionnaire.sections[sectionIndex];
   const isLast = sectionIndex === questionnaire.sections.length - 1;
-  const allAnswered = section.questions.every((q) => answers[q.id]);
+  const allAnswered = section.questions.every((q) => picks[q.id] !== undefined);
 
   return (
     <div className={styles.overlay} onClick={handleClose}>
@@ -302,16 +330,23 @@ export default function ContentRatingModal({ type, itemName, onClose }) {
             <div key={q.id} className={styles.question}>
               <p className={styles.questionText}>{q.text}</p>
               <div className={styles.options}>
-                {q.options.map((opt) => (
-                  <div
-                    key={opt.value}
-                    className={`${styles.option} ${answers[q.id] === opt.value ? styles.optionSelected : ""}`}
-                    onClick={() => selectAnswer(q.id, opt.value)}
-                  >
-                    <div className={styles.optionRadio}>{answers[q.id] === opt.value && <div className={styles.optionRadioInner} />}</div>
-                    <span className={styles.optionLabel}>{opt.label}</span>
-                  </div>
-                ))}
+                {q.options.map((opt, optionIndex) => {
+                  // A marcação é pelo **índice**: a pergunta de lootboxes tem
+                  // duas opções com o mesmo valor (`L`), e comparar por valor
+                  // acendia as duas.
+                  const selected = picks[q.id] === optionIndex;
+
+                  return (
+                    <div
+                      key={`${q.id}-${optionIndex}`}
+                      className={`${styles.option} ${selected ? styles.optionSelected : ""}`}
+                      onClick={() => selectAnswer(q.id, optionIndex)}
+                    >
+                      <div className={styles.optionRadio}>{selected && <div className={styles.optionRadioInner} />}</div>
+                      <span className={styles.optionLabel}>{opt.label}</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ))}

@@ -602,7 +602,7 @@
   gap: 10px;
   padding: 10px 14px;
   background: var(--bgColor-muted);
-  /* Título + 2 selos + até 4 botões não cabem numa linha no celular. Sem o
+  /* Título + 3 selos + até 4 botões não cabem numa linha no celular. Sem o
      wrap, o excedente era cortado pelo `overflow: hidden` do `.gameListItem` —
      "Fechar" e "Classificar" ficavam fora do alcance. */
   flex-wrap: wrap;

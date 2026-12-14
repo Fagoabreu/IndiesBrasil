@@ -140,6 +140,88 @@
   color: var(--fgColor-danger);
 }
 
+/* Custo de referência do armazenamento, visível para o estúdio: o slot é
+   gratuito na tela, mas o GB guardado é pago todo mês. */
+.cost {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--fgColor-default);
+}
+
+/* ── Slots (um por plataforma + demo) ── */
+.accessField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 8px;
+  background: var(--bgColor-muted);
+}
+
+.slotHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slotTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fgColor-default);
+}
+
+.slotLimit {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fgColor-muted);
+  white-space: nowrap;
+}
+
+.slotCurrent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--borderColor-default);
+  border-radius: 6px;
+  background: var(--bgColor-default);
+}
+
+.slotEmpty {
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed var(--borderColor-default);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.slotForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* ── Formulário ── */
 .form {
   display: flex;

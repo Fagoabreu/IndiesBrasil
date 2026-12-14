@@ -1,5 +1,6 @@
 import {
   BUILD_ACCESS,
+  BUILD_KINDS,
   MAX_BUILD_BYTES,
   MAX_SOURCE_TAG_LENGTH,
   buildFileExtension,
@@ -29,6 +30,7 @@ describe("Validação do envio de build", () => {
         size_bytes: 1024,
       }),
     ).toEqual({
+      kind: BUILD_KINDS.full,
       platform: "windows",
       file_name: "MeuJogo-v1.0.zip",
       size_bytes: 1024,
@@ -38,6 +40,21 @@ describe("Validação do envio de build", () => {
       source_tag: null,
       source_commit: null,
     });
+  });
+
+  test("Aceita demo e mantém o tipo informado", () => {
+    const result = validateBuildInput({
+      kind: BUILD_KINDS.demo,
+      platform: "windows",
+      file_name: "Demo.zip",
+      size_bytes: 1024,
+    });
+
+    expect(result.kind).toBe(BUILD_KINDS.demo);
+  });
+
+  test("Recusa tipo de arquivo desconhecido", () => {
+    expect(() => validateBuildInput({ kind: "patch", platform: "windows", file_name: "jogo.zip", size_bytes: 10 })).toThrow(/Tipo de arquivo/);
   });
 
   test("Aceita build web em zip com acesso restrito", () => {
@@ -67,7 +84,7 @@ describe("Validação do envio de build", () => {
 
   test("Recusa tamanho ausente ou acima do teto por arquivo", () => {
     expect(() => validateBuildInput({ platform: "windows", file_name: "jogo.zip" })).toThrow(/tamanho/);
-    expect(() => validateBuildInput({ platform: "windows", file_name: "jogo.zip", size_bytes: MAX_BUILD_BYTES + 1 })).toThrow(/limite por arquivo/);
+    expect(() => validateBuildInput({ platform: "windows", file_name: "jogo.zip", size_bytes: MAX_BUILD_BYTES + 1 })).toThrow(/limite por slot/);
   });
 
   test("Recusa opção de acesso desconhecida", () => {

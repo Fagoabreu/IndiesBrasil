@@ -42,6 +42,8 @@ jobs:
           # `web` = pacote que roda no navegador; o instalador usa
           # windows/macos/linux/android.
           PLATFORM: web
+          # `full` = versão completa da plataforma; `demo` ocupa o slot de demo.
+          KIND: full
           ACCESS: open
         run: |
           set -euo pipefail
@@ -52,7 +54,7 @@ jobs:
           RESP=$(curl -fsS -X POST "$API/api/v1/games/$SLUG/builds" \
             -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"platform\":\"$PLATFORM\",\"file_name\":\"jogo.zip\",\"size_bytes\":$SIZE,\"access\":\"$ACCESS\",\"source_tag\":\"$GITHUB_REF_NAME\",\"source_commit\":\"$GITHUB_SHA\"}")
+            -d "{\"kind\":\"$KIND\",\"platform\":\"$PLATFORM\",\"file_name\":\"jogo.zip\",\"size_bytes\":$SIZE,\"access\":\"$ACCESS\",\"source_tag\":\"$GITHUB_REF_NAME\",\"source_commit\":\"$GITHUB_SHA\"}")
 
           BUILD_ID=$(echo "$RESP" | jq -r .build.id)
           UPLOAD_URL=$(echo "$RESP" | jq -r .upload.url)
