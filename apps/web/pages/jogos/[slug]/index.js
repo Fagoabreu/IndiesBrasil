@@ -7,6 +7,7 @@ import SeoHead from "@/components/SeoHead";
 import ContentRatingBadge from "@/components/ContentRatingBadge";
 import AiUsageBadge from "@/components/AiUsageBadge";
 import GameMediaPlayer from "@/components/GameMedia/GameMediaPlayer";
+import GameWebPlayer from "@/components/GameWebPlayer/GameWebPlayer";
 import GameReviews from "@/components/GameReviews/GameReviews";
 import ContentEngagement from "@/components/ContentEngagement/ContentEngagement";
 import IconSvg from "@/components/IconSvg/IconSvg";
@@ -296,6 +297,12 @@ export default function GamePage({ initialGame, siteUrl }) {
   // estúdio o vê no editor de arquivos, não como download na página pública.
   const downloadBuilds = builds.filter((build) => build.status === BUILD_STATUS.ready && !build.blocked);
 
+  // Player embutido na ficha (estilo itch.io): prefere a versão completa; sem
+  // ela, a demo. Só entra build com `entry_path` — pacote web recusado na
+  // extração continua aparecendo na lista de download e não como player.
+  const playableBuild =
+    downloadBuilds.find((build) => build.playable && build.kind === BUILD_KINDS.full) ?? downloadBuilds.find((build) => build.playable);
+
   const coverImage = gameData.banner_url || gameData.cover_url;
   const canonicalUrl = `${siteUrl}/jogos/${slug}`;
   // A capa é o arquivo do preset `mediaCover` (16:9): declarar as medidas do
@@ -529,6 +536,15 @@ export default function GamePage({ initialGame, siteUrl }) {
 
               {activeTab === "overview" && (
                 <>
+                  {/* Jogar no navegador (build web), antes da descrição: quem
+                      abriu a ficha para jogar não deveria rolar até o fim */}
+                  {playableBuild && (
+                    <section className={styles.section}>
+                      <h2 className={styles.sectionTitle}>Jogar no navegador</h2>
+                      <GameWebPlayer buildId={playableBuild.id} gameName={gameData.name} loginNext={`/jogos/${gameData.slug}`} />
+                    </section>
+                  )}
+
                   {/* Descrição */}
                   {gameData.description && (
                     <section className={styles.section}>

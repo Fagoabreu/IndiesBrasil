@@ -7,6 +7,10 @@ apps/desktop/src-tauri/target
 apps/desktop/src-tauri/gen
 coverage
 
+# Logs de sessao (pasta `logs/` na raiz): nao tem parser e nao entram no repo.
+logs
+*.log
+
 # Sem parser: `prettier --check .` falharia em vez de ignorar.
 .gitattributes
 

@@ -1,0 +1,244 @@
+/*
+ * Player de build web.
+ *
+ * Duas formas no mesmo módulo:
+ *  - `playerEmbed`: cartão na ficha do jogo (estilo itch.io), 16:9, com o
+ *    `iframe` só montado depois do clique em "Jogar agora";
+ *  - `playerPage`: `/jogos/[slug]/jogar`, tela cheia, sem cartão.
+ */
+
+.player {
+  width: 100%;
+}
+
+.playerEmbed {
+  overflow: hidden;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 10px;
+  background: var(--bgColor-default);
+}
+
+.playerPage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ── Convite / carregando / erro ── */
+
+.stageEmbed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 28px 20px;
+  background: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--brand-primary) 16%, transparent), transparent 70%), var(--bgColor-muted);
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.stagePage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 24px;
+  color: var(--fgColor-muted);
+  text-align: center;
+}
+
+.teaserTitle {
+  margin: 0;
+  color: var(--fgColor-default);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.teaserHint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.playNowButton {
+  margin-top: 6px;
+  padding: 10px 26px;
+  border: 1px solid var(--brand-primary);
+  border-radius: 999px;
+  background: var(--brand-primary);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.playNowButton:hover {
+  border-color: var(--brand-secondary);
+  background: var(--brand-secondary);
+}
+
+.spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--borderColor-muted);
+  border-top-color: var(--brand-primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.noticeTitle {
+  margin: 0;
+  color: var(--fgColor-default);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.noticeAction {
+  margin: 0;
+  max-width: 420px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.primaryLink,
+.secondaryButton {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primaryLink {
+  border: 1px solid var(--brand-primary);
+  background: var(--brand-primary);
+  color: #fff;
+}
+
+.primaryLink:hover {
+  border-color: var(--brand-secondary);
+  background: var(--brand-secondary);
+}
+
+.secondaryButton {
+  border: 1px solid var(--borderColor-muted);
+  background: transparent;
+  color: var(--fgColor-default);
+}
+
+.secondaryButton:hover {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+/* ── Barra do cartão embutido ── */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--borderColor-muted);
+}
+
+.toolbarTitle {
+  overflow: hidden;
+  color: var(--fgColor-default);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbarActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.toolButton {
+  padding: 5px 12px;
+  border: 1px solid var(--borderColor-muted);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fgColor-default);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.toolButton:hover {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+/* ── O jogo ── */
+
+.frameEmbed {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  border: 0;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.framePage {
+  flex: 1;
+  width: 100%;
+  min-height: 70vh;
+  border: 0;
+  border-radius: 8px;
+  background: #000;
+}
+
+.frameNote,
+.footerNote {
+  margin: 0;
+  padding: 8px 12px 10px;
+  color: var(--fgColor-muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.footerNote {
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--borderColor-muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .stagePage {
+    padding: 0;
+  }
+
+  .framePage {
+    min-height: 78vh;
+    border-radius: 0;
+  }
+}

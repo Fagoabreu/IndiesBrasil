@@ -1,4 +1,5 @@
 # Logs
+# Pasta unica para logs ad-hoc (ver CLAUDE.md, "Logs ad-hoc").
 logs
 *.log
 npm-debug.log*

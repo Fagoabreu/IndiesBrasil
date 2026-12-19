@@ -7,6 +7,9 @@ apps/web/public/ffmpeg
 .vscode
 node_modules
 apps/web/tests
+# Logs de sessao (pasta unica na raiz, gitignored): nao entram no contexto de build.
+logs
+*.log
 #arquivos de desenvolvimento
 .env
 **/.env*
